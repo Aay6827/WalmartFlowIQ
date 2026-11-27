@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -13,7 +14,8 @@ from .modeling import MODEL_FEATURES, ModelBundle, fit_models, promote, save_bun
 from .sources import fetch_histories
 from .tracking import MlflowTracker, NullTracker
 from .training import (
-    build_dataset, calibrate_margin, evaluate, should_promote, split_three_way,
+    assert_node_level, build_dataset, calibrate_margin, evaluate, should_promote,
+    split_three_way,
 )
 
 
@@ -54,6 +56,7 @@ def main(argv=None) -> int:
 
     print(f"fetching history for {len(keys)} item-node pairs from {a.ingest_url}")
     histories = fetch_histories(a.ingest_url, keys, data_start, last_day)
+    assert_node_level(histories)
     ds = build_dataset(histories, data_start, last_day, calendar, a.horizon)
     train_idx, cal_idx, test_idx = split_three_way(ds, cal_cutoff, cutoff)
     print(f"rows: total={len(ds)} train={len(train_idx)} calibration={len(cal_idx)} "
@@ -69,7 +72,8 @@ def main(argv=None) -> int:
 
     # Deploy a refit on all available data, reusing the margin measured on the candidate.
     final = fit_models(ds.X, ds.y_ratio, seed=a.seed)
-    version = f"hgbq-{last_day.isoformat()}-n{len(ds)}-cqr"
+    fingerprint = hashlib.sha1(ds.y.tobytes()).hexdigest()[:8]
+    version = f"hgbq-{last_day.isoformat()}-n{len(ds)}-{fingerprint}-cqr"
     bundle = ModelBundle(
         version, final, MODEL_FEATURES,
         {**metrics, "n_train_rows": float(len(train_idx)),

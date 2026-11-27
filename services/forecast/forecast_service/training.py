@@ -120,3 +120,28 @@ def calibrate_margin(models: Mapping[float, Any], ds: Dataset, idx: np.ndarray,
     n = len(scores)
     level = min(1.0, float(np.ceil((n + 1) * (1 - alpha)) / n))
     return float(max(np.quantile(scores, level, method="higher"), 0.0))
+
+
+class DataQualityError(ValueError):
+    pass
+
+
+def assert_node_level(histories: Mapping[Key, Mapping[date, DailyCounts]]) -> None:
+    """Refuse to train if every node of an item has the identical order history.
+
+    That pattern means the upstream aggregate ignored node_id and returned all-node totals.
+    """
+    series_by_item: dict[str, set[tuple]] = {}
+    nodes_by_item: dict[str, int] = {}
+    for (item_id, _node), hist in histories.items():
+        series = tuple(sorted((d, c.order_placed) for d, c in hist.items()))
+        series_by_item.setdefault(item_id, set()).add(series)
+        nodes_by_item[item_id] = nodes_by_item.get(item_id, 0) + 1
+    bad = sorted(
+        item for item, distinct in series_by_item.items()
+        if nodes_by_item[item] > 1 and len(distinct) == 1 and len(next(iter(distinct))) > 0
+    )
+    if bad:
+        raise DataQualityError(
+            f"identical order history across all nodes for {len(bad)} item(s) (e.g. {bad[0]}); "
+            "the ingest service is probably not filtering by node_id")
