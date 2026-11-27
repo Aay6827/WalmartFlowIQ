@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "forecast-service"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["flowiq-common", "flowiq-features", "flowiq-datagen", "fastapi>=0.115",
+                "uvicorn>=0.30", "prometheus-client>=0.20", "httpx>=0.27", "numpy>=1.26",
+                "scikit-learn>=1.4", "joblib>=1.3"]
+
+[project.optional-dependencies]
+mlflow = ["mlflow>=2.14"]
+
+[tool.setuptools.packages.find]
+include = ["forecast_service*"]
