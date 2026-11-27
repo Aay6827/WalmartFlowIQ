@@ -101,10 +101,11 @@ def _promo_mult(promos: list[Promo], d: date) -> float:
 
 
 def _emit(events: list[DemandEvent], etype: EventType, item_id: str, region: str,
-          ts: datetime, qty: int) -> None:
+          node_id: str, ts: datetime, qty: int) -> None:
     while qty > 0:
         q = min(qty, 1000)
-        events.append(DemandEvent(event_type=etype, item_id=item_id, region=region, ts=ts, quantity=q))
+        events.append(DemandEvent(event_type=etype, item_id=item_id, region=region,
+                                  node_id=node_id, ts=ts, quantity=q))
         qty -= q
 
 
@@ -174,7 +175,7 @@ def generate(cfg: GenConfig | None = None) -> Dataset:
                     for etype, qty in ((EventType.SEARCH, searches), (EventType.ADD_TO_CART, carts),
                                        (EventType.ORDER_PLACED, demand), (EventType.ORDER_CANCELLED, cancelled)):
                         ts = day0 + timedelta(minutes=int(rng.integers(0, 1440)))
-                        _emit(events, etype, item.item_id, region, ts, qty)
+                        _emit(events, etype, item.item_id, region, node_id, ts, qty)
 
     events.sort(key=lambda e: e.ts)
     return Dataset(cfg, items, promos, demand_rows, events, inventory)

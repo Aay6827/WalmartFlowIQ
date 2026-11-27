@@ -94,3 +94,8 @@ def test_write_dataset_creates_consistent_files(tmp_path):
     assert len((tmp_path / "events.jsonl").read_text(encoding="utf-8").splitlines()) == counts["events"]
     assert len((tmp_path / "inventory.jsonl").read_text(encoding="utf-8").splitlines()) == counts["inventory"]
     assert len(json.loads((tmp_path / "catalog.json").read_text(encoding="utf-8"))) == 3
+
+
+def test_events_carry_node_matching_region(ds):
+    region_of = dict(NODES)
+    assert all(e.node_id in region_of and region_of[e.node_id] == e.region for e in ds.events)

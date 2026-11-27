@@ -101,3 +101,14 @@ def test_promise_request_pincode_must_be_six_digits():
         PromiseRequest(item_id="ITEM-001", quantity=1, destination_pincode="5600")
     ok = PromiseRequest(item_id="ITEM-001", quantity=1, destination_pincode="560100")
     assert ok.destination_pincode == "560100"
+
+
+def test_node_id_is_optional_and_validated():
+    ok = DemandEvent(event_type=EventType.SEARCH, item_id="ITEM-001", region="south", ts=NOW)
+    assert ok.node_id is None
+    with_node = DemandEvent(event_type=EventType.SEARCH, item_id="ITEM-001", region="south",
+                            node_id="DC-BLR", ts=NOW)
+    assert with_node.node_id == "DC-BLR"
+    with pytest.raises(ValidationError):
+        DemandEvent(event_type=EventType.SEARCH, item_id="ITEM-001", region="south",
+                    node_id="dc-blr", ts=NOW)

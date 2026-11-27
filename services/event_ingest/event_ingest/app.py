@@ -118,11 +118,12 @@ def create_app(db_path: str = ":memory:", max_batch: int = DEFAULT_MAX_BATCH) ->
         start: date,
         end: date,
         region: Annotated[str | None, Query(min_length=2, max_length=40)] = None,
+        node_id: Annotated[str | None, Query(pattern=r"^[A-Z0-9\-]+$")] = None,
     ):
         if end < start:
             raise HTTPException(status_code=422, detail="end must be on or after start")
         if (end - start).days + 1 > MAX_RANGE_DAYS:
             raise HTTPException(status_code=422, detail=f"range exceeds {MAX_RANGE_DAYS} days")
-        return store.daily(item_id, start, end, region)
+        return store.daily(item_id, start, end, region, node_id)
 
     return app

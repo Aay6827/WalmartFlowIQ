@@ -104,3 +104,14 @@ def test_generated_dataset_round_trip():
     rows = client.get("/v1/aggregates/daily", params={
         "item_id": "ITEM-001", "start": "2026-08-30", "end": "2026-09-08"}).json()
     assert sum(r["order_placed"] for r in rows) == expected
+
+
+def test_daily_node_filter(client):
+    client.post("/v1/events/batch", json=[
+        {**ev("n1", qty=3), "node_id": "DC-BLR"},
+        {**ev("n2", qty=5), "node_id": "DC-HYD"},
+    ])
+    params = {"item_id": "ITEM-001", "start": "2026-11-27", "end": "2026-11-27"}
+    both = client.get("/v1/aggregates/daily", params=params).json()
+    blr = client.get("/v1/aggregates/daily", params={**params, "node_id": "DC-BLR"}).json()
+    assert both[0]["order_placed"] == 8 and blr[0]["order_placed"] == 3

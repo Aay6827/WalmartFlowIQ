@@ -49,6 +49,7 @@ class DemandEvent(FlowModel):
     event_type: EventType
     item_id: ItemId
     region: str = Field(min_length=2, max_length=40)
+    node_id: NodeId | None = None
     ts: AwareDatetime
     quantity: int = Field(default=1, ge=1, le=1000)
 

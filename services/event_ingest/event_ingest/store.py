@@ -19,13 +19,14 @@ class EventStore:
                     event_type TEXT NOT NULL,
                     item_id    TEXT NOT NULL,
                     region     TEXT NOT NULL,
+                    node_id    TEXT,
                     ts         TEXT NOT NULL,
                     day        TEXT NOT NULL,
                     quantity   INTEGER NOT NULL
                 )"""
             )
             self._conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_events_item_region_day ON events(item_id, region, day)"
+                "CREATE INDEX IF NOT EXISTS idx_events_item_node_day ON events(item_id, node_id, day)"
             )
             self._conn.commit()
 
@@ -37,21 +38,27 @@ class EventStore:
             for e in events:
                 ts_utc = e.ts.astimezone(timezone.utc)
                 cur.execute(
-                    "INSERT OR IGNORE INTO events VALUES (?,?,?,?,?,?,?)",
-                    (e.event_id, e.event_type.value, e.item_id, e.region,
+                    "INSERT OR IGNORE INTO events "
+                    "(event_id, event_type, item_id, region, node_id, ts, day, quantity) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (e.event_id, e.event_type.value, e.item_id, e.region, e.node_id,
                      ts_utc.isoformat(), ts_utc.date().isoformat(), e.quantity),
                 )
                 flags.append(cur.rowcount == 1)
             self._conn.commit()
         return flags
 
-    def daily(self, item_id: str, start: date, end: date, region: str | None = None) -> list[dict]:
+    def daily(self, item_id: str, start: date, end: date, region: str | None = None,
+              node_id: str | None = None) -> list[dict]:
         sql = ("SELECT day, event_type, SUM(quantity) FROM events "
                "WHERE item_id = ? AND day BETWEEN ? AND ?")
         params: list = [item_id, start.isoformat(), end.isoformat()]
         if region:
             sql += " AND region = ?"
             params.append(region)
+        if node_id:
+            sql += " AND node_id = ?"
+            params.append(node_id)
         sql += " GROUP BY day, event_type ORDER BY day"
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
