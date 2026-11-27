@@ -45,11 +45,21 @@ def fit_models(X: np.ndarray, y_ratio: np.ndarray, seed: int = 42, **overrides) 
     }
 
 
-def predict_quantiles(models: Mapping[float, Any], X: np.ndarray, scale: np.ndarray) -> np.ndarray:
-    """Returns an (n, 3) array of p10/p50/p90 in units, sorted (no crossing) and non-negative."""
+def predict_ratios(models: Mapping[float, Any], X: np.ndarray) -> np.ndarray:
+    """(n, 3) array of p10/p50/p90 demand ratios, sorted (no crossing) and non-negative."""
     raw = np.column_stack([models[q].predict(X) for q in QUANTILES])
     raw.sort(axis=1)
-    return np.clip(raw, 0.0, None) * np.asarray(scale, dtype=float).reshape(-1, 1)
+    return np.clip(raw, 0.0, None)
+
+
+def predict_quantiles(models: Mapping[float, Any], X: np.ndarray, scale: np.ndarray,
+                      margin: float = 0.0) -> np.ndarray:
+    """(n, 3) p10/p50/p90 in units. `margin` (ratio units) widens the p10-p90 interval
+    (conformal calibration); the median is untouched."""
+    ratios = predict_ratios(models, X)
+    ratios[:, 0] = np.clip(ratios[:, 0] - margin, 0.0, None)
+    ratios[:, 2] = ratios[:, 2] + margin
+    return ratios * np.asarray(scale, dtype=float).reshape(-1, 1)
 
 
 @dataclass(frozen=True)
@@ -59,6 +69,7 @@ class ModelBundle:
     feature_names: tuple[str, ...]
     metrics: dict[str, float]
     trained_at: str
+    interval_margin: float = 0.0
 
 
 def predict_rows(bundle: ModelBundle,
@@ -66,7 +77,7 @@ def predict_rows(bundle: ModelBundle,
     pairs = [to_model_row(f) for f in feature_rows]
     X = np.array([p[0] for p in pairs], dtype=float)
     scale = np.array([p[1] for p in pairs], dtype=float)
-    out = predict_quantiles(bundle.models, X, scale)
+    out = predict_quantiles(bundle.models, X, scale, bundle.interval_margin)
     return [tuple(round(float(v), 2) for v in row) for row in out]
 
 

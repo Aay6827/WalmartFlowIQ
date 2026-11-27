@@ -10,7 +10,7 @@ from sklearn.metrics import mean_pinball_loss
 
 from flowiq_features import MIN_HISTORY_DAYS, DailyCounts, PromoCalendar, build_features
 
-from .modeling import QUANTILES, predict_quantiles, to_model_row
+from .modeling import QUANTILES, predict_quantiles, predict_ratios, to_model_row
 
 _ZERO = DailyCounts()
 Key = tuple[str, str]  # (item_id, node_id)
@@ -73,8 +73,9 @@ def split_by_cutoff(ds: Dataset, cutoff: date) -> tuple[np.ndarray, np.ndarray]:
     return np.where(ds.target <= c)[0], np.where(ds.as_of > c)[0]
 
 
-def evaluate(models: Mapping[float, Any], ds: Dataset, idx: np.ndarray) -> dict[str, float]:
-    pred = predict_quantiles(models, ds.X[idx], ds.scale[idx])
+def evaluate(models: Mapping[float, Any], ds: Dataset, idx: np.ndarray,
+             margin: float = 0.0) -> dict[str, float]:
+    pred = predict_quantiles(models, ds.X[idx], ds.scale[idx], margin)
     y, base = ds.y[idx], ds.baseline[idx]
     denom = max(float(y.sum()), 1.0)
     wape_model = float(np.abs(y - pred[:, 1]).sum() / denom)
@@ -96,3 +97,26 @@ def evaluate(models: Mapping[float, Any], ds: Dataset, idx: np.ndarray) -> dict[
 def should_promote(model_wape: float, baseline_wape: float, min_improvement: float = 0.05) -> bool:
     """Champion gate: the candidate must beat the baseline by at least min_improvement."""
     return model_wape <= baseline_wape * (1.0 - min_improvement)
+
+
+def split_three_way(ds: Dataset, cal_cutoff: date,
+                    test_cutoff: date) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Train / calibration / test, strictly ordered in time with no target overlap."""
+    c1, c2 = cal_cutoff.toordinal(), test_cutoff.toordinal()
+    if c1 >= c2:
+        raise ValueError("cal_cutoff must be before test_cutoff")
+    train = np.where(ds.target <= c1)[0]
+    cal = np.where((ds.as_of > c1) & (ds.target <= c2))[0]
+    test = np.where(ds.as_of > c2)[0]
+    return train, cal, test
+
+
+def calibrate_margin(models: Mapping[float, Any], ds: Dataset, idx: np.ndarray,
+                     alpha: float = 0.2) -> float:
+    """Split-conformal (CQR) margin in ratio units so p10-p90 covers ~(1 - alpha) of outcomes."""
+    ratios = predict_ratios(models, ds.X[idx])
+    y = ds.y_ratio[idx]
+    scores = np.maximum(ratios[:, 0] - y, y - ratios[:, 2])
+    n = len(scores)
+    level = min(1.0, float(np.ceil((n + 1) * (1 - alpha)) / n))
+    return float(max(np.quantile(scores, level, method="higher"), 0.0))
