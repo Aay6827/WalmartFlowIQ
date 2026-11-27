@@ -5,7 +5,7 @@ import sqlite3
 import threading
 from datetime import date, timezone
 
-from flowiq_common import DemandEvent, EventType
+from flowiq_common import DemandEvent, EventType, InventorySnapshot
 
 
 class EventStore:
@@ -27,6 +27,19 @@ class EventStore:
             )
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_events_item_node_day ON events(item_id, node_id, day)"
+            )
+            self._conn.execute(
+                """CREATE TABLE IF NOT EXISTS inventory (
+                    item_id    TEXT NOT NULL,
+                    node_id    TEXT NOT NULL,
+                    day        TEXT NOT NULL,
+                    ts         TEXT NOT NULL,
+                    node_type  TEXT NOT NULL,
+                    on_hand    INTEGER NOT NULL,
+                    in_transit INTEGER NOT NULL,
+                    reserved   INTEGER NOT NULL,
+                    PRIMARY KEY (item_id, node_id, day)
+                )"""
             )
             self._conn.commit()
 
@@ -74,3 +87,39 @@ class EventStore:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    def upsert_inventory(self, snapshots: list[InventorySnapshot]) -> int:
+        """One snapshot per (item, node, UTC day); the later timestamp wins. Returns rows applied."""
+        applied = 0
+        with self._lock:
+            cur = self._conn.cursor()
+            for s in snapshots:
+                ts_utc = s.ts.astimezone(timezone.utc)
+                cur.execute(
+                    "INSERT INTO inventory "
+                    "(item_id, node_id, day, ts, node_type, on_hand, in_transit, reserved) "
+                    "VALUES (?,?,?,?,?,?,?,?) "
+                    "ON CONFLICT(item_id, node_id, day) DO UPDATE SET "
+                    "ts=excluded.ts, node_type=excluded.node_type, on_hand=excluded.on_hand, "
+                    "in_transit=excluded.in_transit, reserved=excluded.reserved "
+                    "WHERE excluded.ts >= inventory.ts",
+                    (s.item_id, s.node_id, ts_utc.date().isoformat(), ts_utc.isoformat(),
+                     s.node_type.value, s.on_hand, s.in_transit, s.reserved),
+                )
+                applied += cur.rowcount
+            self._conn.commit()
+        return applied
+
+    def latest_inventory(self, item_id: str, node_id: str, as_of: date) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT day, node_type, on_hand, in_transit, reserved FROM inventory "
+                "WHERE item_id = ? AND node_id = ? AND day <= ? ORDER BY day DESC LIMIT 1",
+                (item_id, node_id, as_of.isoformat()),
+            ).fetchone()
+        if row is None:
+            return None
+        day, node_type, on_hand, in_transit, reserved = row
+        return {"item_id": item_id, "node_id": node_id, "node_type": node_type, "day": day,
+                "on_hand": on_hand, "in_transit": in_transit, "reserved": reserved,
+                "available": on_hand - reserved}

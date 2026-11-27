@@ -11,7 +11,7 @@ from prometheus_client import (
 )
 from pydantic import BaseModel, ValidationError
 
-from flowiq_common import DemandEvent
+from flowiq_common import DemandEvent, InventorySnapshot
 
 from .store import EventStore
 
@@ -41,6 +41,17 @@ class DailyAggregate(BaseModel):
     add_to_cart: int = 0
     order_placed: int = 0
     order_cancelled: int = 0
+
+
+class InventoryView(BaseModel):
+    item_id: str
+    node_id: str
+    node_type: str
+    day: date
+    on_hand: int
+    in_transit: int
+    reserved: int
+    available: int
 
 
 def create_app(db_path: str = ":memory:", max_batch: int = DEFAULT_MAX_BATCH) -> FastAPI:
@@ -125,5 +136,32 @@ def create_app(db_path: str = ":memory:", max_batch: int = DEFAULT_MAX_BATCH) ->
         if (end - start).days + 1 > MAX_RANGE_DAYS:
             raise HTTPException(status_code=422, detail=f"range exceeds {MAX_RANGE_DAYS} days")
         return store.daily(item_id, start, end, region, node_id)
+
+    @app.post("/v1/inventory/snapshots", response_model=BatchResult)
+    def ingest_inventory(payload: list[dict[str, Any]]):
+        if len(payload) > max_batch:
+            raise HTTPException(status_code=413, detail=f"batch exceeds {max_batch} snapshots")
+        valid: list[InventorySnapshot] = []
+        rejected: list[RejectedItem] = []
+        for i, raw in enumerate(payload):
+            try:
+                valid.append(InventorySnapshot.model_validate(raw))
+            except ValidationError as exc:
+                err = exc.errors()[0]
+                loc = ".".join(str(p) for p in err["loc"])
+                rejected.append(RejectedItem(index=i, error=f"{loc}: {err['msg']}"))
+        applied = store.upsert_inventory(valid)
+        return BatchResult(accepted=applied, duplicates=len(valid) - applied, rejected=rejected)
+
+    @app.get("/v1/inventory/latest", response_model=InventoryView)
+    def latest_inventory(
+        item_id: Annotated[str, Query(pattern=r"^[A-Z0-9\-]+$")],
+        node_id: Annotated[str, Query(pattern=r"^[A-Z0-9\-]+$")],
+        as_of: date,
+    ):
+        row = store.latest_inventory(item_id, node_id, as_of)
+        if row is None:
+            raise HTTPException(status_code=404, detail="no inventory snapshot on or before as_of")
+        return row
 
     return app

@@ -115,3 +115,46 @@ def test_daily_node_filter(client):
     both = client.get("/v1/aggregates/daily", params=params).json()
     blr = client.get("/v1/aggregates/daily", params={**params, "node_id": "DC-BLR"}).json()
     assert both[0]["order_placed"] == 8 and blr[0]["order_placed"] == 3
+
+
+def snap(item="ITEM-001", node="DC-BLR", on_hand=100, reserved=10, in_transit=0,
+         ts="2026-11-27T23:59:00+00:00"):
+    return {"item_id": item, "node_id": node, "node_type": "dc", "on_hand": on_hand,
+            "in_transit": in_transit, "reserved": reserved, "ts": ts}
+
+
+INV = {"item_id": "ITEM-001", "node_id": "DC-BLR"}
+
+
+def test_inventory_latest_returns_most_recent_snapshot_on_or_before_as_of(client):
+    r = client.post("/v1/inventory/snapshots", json=[
+        snap(on_hand=100, ts="2026-11-25T23:59:00+00:00"),
+        snap(on_hand=80, reserved=5, ts="2026-11-26T23:59:00+00:00"),
+    ])
+    assert r.json()["accepted"] == 2
+    latest = client.get("/v1/inventory/latest", params={**INV, "as_of": "2026-11-27"}).json()
+    assert latest["day"] == "2026-11-26" and latest["on_hand"] == 80 and latest["available"] == 75
+    earlier = client.get("/v1/inventory/latest", params={**INV, "as_of": "2026-11-25"}).json()
+    assert earlier["on_hand"] == 100
+
+
+def test_inventory_missing_returns_404(client):
+    assert client.get("/v1/inventory/latest", params={**INV, "as_of": "2026-11-27"}).status_code == 404
+    client.post("/v1/inventory/snapshots", json=[snap(ts="2026-11-26T23:59:00+00:00")])
+    assert client.get("/v1/inventory/latest", params={**INV, "as_of": "2026-11-25"}).status_code == 404
+
+
+def test_invalid_inventory_snapshot_is_rejected_per_item(client):
+    r = client.post("/v1/inventory/snapshots", json=[snap(), snap(on_hand=5, reserved=9)]).json()
+    assert r["accepted"] == 1
+    assert len(r["rejected"]) == 1 and r["rejected"][0]["index"] == 1
+    assert "reserved" in r["rejected"][0]["error"]
+
+
+def test_later_snapshot_of_same_day_wins_even_if_it_arrives_first(client):
+    client.post("/v1/inventory/snapshots", json=[snap(on_hand=70, ts="2026-11-27T20:00:00+00:00")])
+    stale = client.post("/v1/inventory/snapshots",
+                        json=[snap(on_hand=90, ts="2026-11-27T10:00:00+00:00")]).json()
+    assert stale["accepted"] == 0 and stale["duplicates"] == 1
+    latest = client.get("/v1/inventory/latest", params={**INV, "as_of": "2026-11-27"}).json()
+    assert latest["on_hand"] == 70
