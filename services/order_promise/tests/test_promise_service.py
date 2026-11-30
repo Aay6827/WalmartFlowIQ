@@ -74,7 +74,7 @@ def test_forecast_horizon_covers_the_days_until_dispatch(at, days):
     svc({("ITEM-001", "DC-BLR"): 500}, fc).quote(req(at=at))
     (item, node, as_of, horizon), = fc.calls
     assert (item, node, horizon) == ("ITEM-001", "DC-BLR", days)
-    assert as_of == at.astimezone(IST).date() - timedelta(days=1)
+    assert as_of == at.astimezone(IST).date()  # forecast points start on the as_of day
 
 
 def test_tight_stock_lowers_confidence_and_adds_a_buffer_day():

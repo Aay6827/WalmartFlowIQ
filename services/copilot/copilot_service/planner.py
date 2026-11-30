@@ -95,7 +95,10 @@ def parse(question: str) -> Intent:
 
 
 def plan(intent: Intent, as_of: date) -> list[ToolCall]:
-    """as_of is the 'today' of the question: snapshots are from the end of the day before."""
+    """as_of is the 'today' of the question: snapshots are from the end of the day before.
+
+    The forecast service's first point is its own as_of day, so forecasts start at as_of.
+    """
     snapshot_day = (as_of - timedelta(days=1)).isoformat()
     if intent.kind == "promise":
         return [ToolCall("promise", {"item_id": intent.item_id, "quantity": intent.quantity,
@@ -108,7 +111,8 @@ def plan(intent: Intent, as_of: date) -> list[ToolCall]:
                                        "as_of": snapshot_day})]
     if intent.kind == "forecast":
         return [ToolCall("forecast", {"item_id": intent.item_id, "node_id": intent.node_id,
-                                      "as_of": snapshot_day, "horizon_days": FORECAST_DAYS})]
+                                      "as_of": as_of.isoformat(),
+                                      "horizon_days": FORECAST_DAYS})]
     if intent.kind == "stock":
         nodes = [intent.node_id] if intent.node_id else list(NODES)
         return [ToolCall("inventory", {"item_id": intent.item_id, "node_id": n,

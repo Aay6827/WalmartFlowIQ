@@ -1,7 +1,7 @@
 """Backtest the stock-confidence part of the promise against what actually happened.
 
 For each item, DC and test day D the script takes the snapshot of D-1 (through event-ingest),
-asks the forecast service for demand from D onwards, and computes the same probability the
+asks the forecast service for demand from D onwards (its first point is its as_of day), and computes the same probability the
 promise service uses. The outcome is whether the real demand in demand.csv over the days
 until dispatch stayed within the spare stock (available - quantity). Inbound receipts are
 ignored on both sides, exactly as in the live quote.
@@ -63,7 +63,7 @@ def main():
                     if available < args.qty:
                         continue
                     fc = client.get(f"{args.forecast}/v1/forecast", params={
-                        "item_id": item, "node_id": node, "as_of": snap_day.isoformat(),
+                        "item_id": item, "node_id": node, "as_of": d.isoformat(),
                         "horizon_days": 3})
                     if fc.status_code != 200:
                         skipped += 1

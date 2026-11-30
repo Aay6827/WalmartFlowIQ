@@ -59,10 +59,14 @@ class PromiseService:
             out[(item_id, node)] = 0 if snap is None else max(int(snap["available"]), 0)
         return out
 
-    def _demand_ahead(self, item_id: str, node: str, snapshot_day, days: int):
-        """(mean, sigma) of demand until dispatch, or None when the forecast is unusable."""
+    def _demand_ahead(self, item_id: str, node: str, first_day, days: int):
+        """(mean, sigma) of demand until dispatch, or None when the forecast is unusable.
+
+        The forecast service's first point is its as_of day itself, so first_day is the order
+        day: the points then cover the order day up to the dispatch day.
+        """
         try:
-            payload = self._forecast.forecast(item_id, node, snapshot_day, days)
+            payload = self._forecast.forecast(item_id, node, first_day, days)
         except (UpstreamError, UpstreamRejected):
             return None
         points = payload.get("points", [])[:days]
@@ -91,7 +95,7 @@ class PromiseService:
         stocked = [n for n in self._nodes if availability[(req.item_id, n)] > 0]
         with ThreadPoolExecutor(max_workers=max(len(stocked), 1)) as pool:
             demand = dict(zip(stocked, pool.map(
-                lambda n: self._demand_ahead(req.item_id, n, snapshot_day, days_ahead), stocked)))
+                lambda n: self._demand_ahead(req.item_id, n, today, days_ahead), stocked)))
 
         lines = [(req.item_id, req.quantity)]
         plain = allocate_order("promise", region, lines, availability, self._nodes, self._network)

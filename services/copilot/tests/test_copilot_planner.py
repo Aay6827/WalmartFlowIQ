@@ -64,10 +64,10 @@ def test_unsupported_questions(question):
     assert planner.parse(question).kind is None
 
 
-def test_plans_use_the_snapshot_day_before_as_of():
+def test_snapshots_use_the_day_before_as_of_and_forecasts_start_at_as_of():
     forecast = planner.plan(planner.parse("forecast for ITEM-001 at DC-BLR"), AS_OF)
     assert forecast[0].args == {"item_id": "ITEM-001", "node_id": "DC-BLR",
-                                "as_of": "2026-11-27", "horizon_days": 7}
+                                "as_of": "2026-11-28", "horizon_days": 7}
     reorder = planner.plan(planner.parse("reorder ITEM-001 at DC-BLR?"), AS_OF)
     assert [c.name for c in reorder] == ["replenishment", "inventory"]
     assert reorder[0].args["as_of"] == "2026-11-28" and reorder[1].args["as_of"] == "2026-11-27"
