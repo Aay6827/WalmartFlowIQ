@@ -21,6 +21,9 @@ def create_app(service: PromiseService) -> FastAPI:
                        registry=registry)
     buffered = Counter("flowiq_promise_buffer_days", "Quotes with a buffer day",
                        registry=registry)
+    at_risk = Counter("flowiq_promise_at_risk", "Quotes flagged at risk", registry=registry)
+    rerouted = Counter("flowiq_promise_rerouted", "Quotes routed away from at-risk stock",
+                       registry=registry)
     upstream_errors = Counter("flowiq_promise_upstream_errors", "Inventory failures",
                               registry=registry)
     confidence = Histogram("flowiq_promise_confidence", "Quote confidence",
@@ -69,6 +72,10 @@ def create_app(service: PromiseService) -> FastAPI:
             degraded.inc()
         if quote.buffer_days:
             buffered.inc()
+        if quote.at_risk:
+            at_risk.inc()
+        if quote.rerouted:
+            rerouted.inc()
         return quote
 
     return app

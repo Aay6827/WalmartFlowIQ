@@ -76,3 +76,14 @@ def test_metrics_count_outcomes_and_http():
     text = client.get("/metrics").text
     assert 'flowiq_promise_quotes_total{outcome="insufficient_stock"} 1.0' in text
     assert "flowiq_http_requests_total" in text
+
+
+def test_at_risk_and_rerouted_are_counted():
+    stock = {("ITEM-001", "DC-BLR"): 55, ("ITEM-001", "DC-HYD"): 500}
+    client = make(stock, FakeForecast(daily=50.0, spread=5.0))
+    data = client.post("/v1/promise", json=body()).json()
+    assert data["rerouted"] is True and data["at_risk"] is False
+    assert "flowiq_promise_rerouted_total 1.0" in client.get("/metrics").text
+    tight = make({("ITEM-001", "DC-BLR"): 12})
+    assert tight.post("/v1/promise", json=body()).json()["at_risk"] is True
+    assert "flowiq_promise_at_risk_total 1.0" in tight.get("/metrics").text

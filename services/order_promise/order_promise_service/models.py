@@ -28,4 +28,6 @@ class PromiseQuote(PromiseResponse):
     delivery_confidence: float = Field(ge=0, le=1)
     shipments: list[ShipmentQuote]
     degraded: bool
+    at_risk: bool
+    rerouted: bool
     reason: str

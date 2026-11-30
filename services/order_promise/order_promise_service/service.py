@@ -9,6 +9,8 @@ reserve anything and does not read the allocation ledger.
 """
 from __future__ import annotations
 
+import math
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from math import prod
 
@@ -30,12 +32,19 @@ class PromiseError(Exception):
         self.available = available
 
 
+AT_RISK_BELOW = 0.50  # a quote under this confidence is flagged so checkout can say so
+
+
 class PromiseService:
+    """reroute_on_risk: plan on stock net of expected demand, so a DC that is about to sell
+    out is only used when no other combination can cover the order."""
+
     def __init__(self, inventory: InventoryClient, forecast: ForecastClient,
-                 network: NetworkModel = DEFAULT_NETWORK) -> None:
+                 network: NetworkModel = DEFAULT_NETWORK, reroute_on_risk: bool = True) -> None:
         self._inventory = inventory
         self._forecast = forecast
         self._network = network
+        self._reroute = reroute_on_risk
         self._nodes = sorted(NODE_REGION)
 
     def _availability(self, item_id: str, snapshot_day) -> dict[tuple[str, str], int]:
@@ -75,14 +84,27 @@ class PromiseService:
             raise PromiseError(409, f"insufficient stock: {total} available, "
                                     f"{req.quantity} requested", available=total)
 
-        decision = allocate_order("promise", region, [(req.item_id, req.quantity)],
-                                  availability, self._nodes, self._network)
         dispatch = engine.ship_date(req.requested_at)
         days_ahead = min((dispatch - today).days + 1, 28)
 
-        demand = {a[1]: self._demand_ahead(req.item_id, a[1], snapshot_day, days_ahead)
-                  for a in decision.allocations}
-        degraded = any(v is None for v in demand.values())
+        # Forecast every DC that holds stock; they are independent calls.
+        stocked = [n for n in self._nodes if availability[(req.item_id, n)] > 0]
+        with ThreadPoolExecutor(max_workers=max(len(stocked), 1)) as pool:
+            demand = dict(zip(stocked, pool.map(
+                lambda n: self._demand_ahead(req.item_id, n, snapshot_day, days_ahead), stocked)))
+
+        lines = [(req.item_id, req.quantity)]
+        plain = allocate_order("promise", region, lines, availability, self._nodes, self._network)
+        decision, rerouted = plain, False
+        if self._reroute:
+            net = {k: max(v - (math.ceil(demand[k[1]][0]) if demand.get(k[1]) else 0), 0)
+                   for k, v in availability.items()}
+            if sum(net.values()) >= req.quantity:
+                adjusted = allocate_order("promise", region, lines, net, self._nodes,
+                                          self._network)
+                rerouted = adjusted.nodes_used != plain.nodes_used
+                decision = adjusted
+        degraded = any(demand.get(a[1]) is None for a in decision.allocations)
 
         shipments: list[ShipmentQuote] = []
         for _item, node, qty in decision.allocations:
@@ -102,6 +124,7 @@ class PromiseService:
         stock_conf = prod(s.stock_confidence for s in shipments)
         delivery_conf = prod(s.on_time_probability for s in shipments)
         confidence = stock_conf * delivery_conf
+        at_risk = confidence < AT_RISK_BELOW
         transit_days = max(s.transit_days for s in shipments)
         buffer_days = 1 if confidence < engine.LOW_CONFIDENCE else 0
         promise_date = dispatch + timedelta(days=transit_days + buffer_days)
@@ -112,6 +135,10 @@ class PromiseService:
         parts = [f"ships {dispatch.isoformat()} from "
                  + ", ".join(f"{s.node_id} x{s.quantity}" for s in shipments)
                  + f", {transit_days}d transit"]
+        if rerouted:
+            parts.append("routed away from DCs whose stock is expected to sell out first")
+        if at_risk:
+            parts.append(f"at risk: confidence below {AT_RISK_BELOW:.0%}")
         if buffer_days:
             parts.append("one buffer day added because confidence is below "
                          f"{engine.LOW_CONFIDENCE:.0%}")
@@ -124,4 +151,5 @@ class PromiseService:
             destination_region=region, ship_date=dispatch, transit_days=transit_days,
             buffer_days=buffer_days, stock_confidence=round(stock_conf, 4),
             delivery_confidence=round(delivery_conf, 4), shipments=shipments,
-            degraded=degraded, reason="; ".join(parts))
+            degraded=degraded, at_risk=at_risk, rerouted=rerouted,
+            reason="; ".join(parts))

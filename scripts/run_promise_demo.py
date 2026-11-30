@@ -36,7 +36,8 @@ def main():
     items = [f"ITEM-{i:03d}" for i in range(1, 31)]
     pins = [p for group in PINCODES.values() for p in group]
     outcomes, lead_days, confidences, latencies = Counter(), [], [], []
-    buffered = degraded = split = 0
+    buffered = degraded = split = at_risk = rerouted = 0
+    by_h, by_node = {}, {}
 
     with httpx.Client(base_url=args.url, timeout=30.0) as client:
         for _ in range(args.n):
@@ -56,6 +57,11 @@ def main():
                 buffered += q["buffer_days"] > 0
                 degraded += q["degraded"]
                 split += len(q["shipments"]) > 1
+                at_risk += q["at_risk"]
+                rerouted += q["rerouted"]
+                h = (date.fromisoformat(q["ship_date"]) - day).days + 1
+                by_h.setdefault(h, []).append(q["stock_confidence"])
+                by_node.setdefault(q["node_id"], []).append(q["stock_confidence"])
             else:
                 outcomes[f"http_{r.status_code}"] += 1
 
@@ -65,7 +71,12 @@ def main():
               f"distribution={dict(sorted(Counter(lead_days).items()))}")
         print(f"confidence: mean={statistics.mean(confidences):.3f} "
               f"p10={pct(confidences, 0.10):.3f} min={min(confidences):.3f}")
-        print(f"buffer day added={buffered} degraded={degraded} split shipments={split}")
+        print(f"buffer day added={buffered} degraded={degraded} split shipments={split} "
+              f"at_risk={at_risk} rerouted={rerouted}")
+        print("stock confidence by days of demand ahead of dispatch:",
+              {h: f"{statistics.mean(v):.3f} (n={len(v)})" for h, v in sorted(by_h.items())})
+        print("stock confidence by primary DC:",
+              {n: f"{statistics.mean(v):.3f} (n={len(v)})" for n, v in sorted(by_node.items())})
     print(f"latency ms: p50={pct(latencies, 0.50):.0f} p95={pct(latencies, 0.95):.0f}")
 
 

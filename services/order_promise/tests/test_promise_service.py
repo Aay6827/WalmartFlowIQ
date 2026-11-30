@@ -146,3 +146,41 @@ def test_every_quote_stays_within_bounds():
             assert 0.0 <= q.confidence <= 1.0
             assert q.promise_date > q.ship_date >= date(2026, 11, 30)
             assert sum(s.quantity for s in q.shipments) == qty
+
+
+def test_quote_with_comfortable_stock_is_not_at_risk_or_rerouted():
+    q = svc({("ITEM-001", "DC-BLR"): 500}).quote(req())
+    assert q.at_risk is False and q.rerouted is False
+
+
+def test_very_low_confidence_is_flagged_at_risk():
+    q = svc({("ITEM-001", "DC-BLR"): 12}).quote(req(qty=10))
+    assert q.at_risk is True and "at risk" in q.reason
+
+
+def test_routes_away_from_a_dc_that_will_sell_out():
+    stock = {("ITEM-001", "DC-BLR"): 55, ("ITEM-001", "DC-HYD"): 500}
+    fc = FakeForecast(daily=50.0, spread=5.0)
+    plain = PromiseService(FakeInventory(stock), fc, reroute_on_risk=False).quote(req())
+    smart = PromiseService(FakeInventory(stock), fc, reroute_on_risk=True).quote(req())
+    assert plain.node_id == "DC-BLR" and plain.rerouted is False
+    assert smart.node_id == "DC-HYD" and smart.rerouted is True
+    assert smart.confidence > plain.confidence + 0.3
+    assert "routed away" in smart.reason
+
+
+def test_no_rerouting_when_other_dcs_cannot_cover_the_order():
+    q = svc({("ITEM-001", "DC-BLR"): 55}, FakeForecast(daily=50.0, spread=5.0)).quote(req())
+    assert q.node_id == "DC-BLR" and q.rerouted is False
+
+
+def test_rerouting_never_changes_the_quantity_served():
+    stock = {("ITEM-001", "DC-BLR"): 55, ("ITEM-001", "DC-HYD"): 500}
+    q = svc(stock, FakeForecast(daily=50.0, spread=5.0)).quote(req(qty=10))
+    assert sum(s.quantity for s in q.shipments) == 10
+
+
+def test_rerouting_is_skipped_when_the_forecast_is_down():
+    stock = {("ITEM-001", "DC-BLR"): 55, ("ITEM-001", "DC-HYD"): 500}
+    q = svc(stock, FakeForecast(error=UpstreamError("down"))).quote(req())
+    assert q.node_id == "DC-BLR" and q.rerouted is False and q.degraded is True
