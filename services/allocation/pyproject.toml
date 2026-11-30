@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "allocation-service"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["flowiq-common", "fastapi>=0.115", "uvicorn>=0.30", "prometheus-client>=0.20",
+                "httpx>=0.27"]
+
+[tool.setuptools.packages.find]
+include = ["allocation_service*"]

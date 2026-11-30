@@ -6,7 +6,8 @@ $services = @(
     @{ Name = "event-ingest";  Port = 34000; App = "event_ingest.main:get_app" },
     @{ Name = "feature";       Port = 34001; App = "feature_service.main:get_app" },
     @{ Name = "forecast";      Port = 34002; App = "forecast_service.main:get_app" },
-    @{ Name = "replenishment"; Port = 34003; App = "replenishment_service.main:get_app" }
+    @{ Name = "replenishment"; Port = 34003; App = "replenishment_service.main:get_app" },
+    @{ Name = "allocation";    Port = 34004; App = "allocation_service.main:get_app" }
 )
 
 foreach ($s in $services) {
