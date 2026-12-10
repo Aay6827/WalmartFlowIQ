@@ -1,0 +1,205 @@
+# WalmartFlowIQ stack. Only the api-gateway (34007) and the MLflow UI (34010) are published,
+# both on 127.0.0.1. Every other service is reachable only on the internal network.
+#
+#   docker compose up -d --build            core stack (seeds data and trains on first run)
+#   docker compose --profile streaming up -d redpanda     add Redpanda (Kafka-compatible)
+name: flowiq
+
+x-app: &app
+  image: flowiq-app:local
+  build: {context: ., dockerfile: Dockerfile, target: app}
+  restart: unless-stopped
+  networks: [internal]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  mlflow:
+    build: {context: ., dockerfile: docker/mlflow.Dockerfile}
+    image: flowiq-mlflow:local
+    restart: unless-stopped
+    networks: [internal]
+    command: ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000",
+              "--backend-store-uri", "sqlite:////mlflow/mlflow.db",
+              "--artifacts-destination", "/mlflow/artifacts", "--serve-artifacts"]
+    volumes: ["mlflow-data:/mlflow"]
+    ports: ["127.0.0.1:34010:5000"]
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/health', timeout=2)"], interval: 5s, timeout: 3s, retries: 20, start_period: 15s}
+
+  # One-shot: loads the synthetic events and inventory snapshots into event-ingest.
+  # Re-running is safe: event ids and snapshot keys are idempotent.
+  seed:
+    <<: *app
+    restart: "no"
+    command: ["sh", "-c", "python scripts/load_events.py --file /seed/events.jsonl --url http://event-ingest:34000 && python scripts/load_inventory.py --file /seed/inventory.jsonl --url http://event-ingest:34000"]
+    volumes: ["./data/synth:/seed:ro"]
+    depends_on:
+      event-ingest: {condition: service_healthy}
+
+  # One-shot: trains the quantile model, applies the promotion gate, logs to MLflow.
+  trainer:
+    <<: *app
+    build: {context: ., dockerfile: Dockerfile, target: trainer}
+    image: flowiq-trainer:local
+    restart: "no"
+    read_only: false
+    command: ["python", "-m", "forecast_service.train", "--ingest-url", "http://event-ingest:34000",
+              "--catalog", "/seed/catalog.json", "--promos", "/seed/promos.json",
+              "--model-dir", "/models", "--mlflow", "--mlflow-uri", "http://mlflow:5000"]
+    volumes: ["./data/synth:/seed:ro", "models:/models"]
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      mlflow: {condition: service_healthy}
+
+  event-ingest:
+    <<: *app
+    command: ["uvicorn", "event_ingest.main:get_app", "--factory", "--host", "0.0.0.0", "--port", "34000"]
+    environment:
+      EVENT_DB_PATH: /data/event_ingest.db
+    volumes:
+      - ingest-data:/data
+    healthcheck: {test: ["CMD", "python", "docker/healthcheck.py", "34000"], interval: 5s, timeout: 3s, retries: 12, start_period: 10s}
+
+  feature:
+    <<: *app
+    command: ["uvicorn", "feature_service.main:get_app", "--factory", "--host", "0.0.0.0", "--port", "34001"]
+    environment:
+      INGEST_URL: http://event-ingest:34000
+      PROMOS_PATH: /seed/promos.json
+    volumes:
+      - ./data/synth:/seed:ro
+    depends_on:
+      event-ingest: {condition: service_healthy}
+    healthcheck: {test: ["CMD", "python", "docker/healthcheck.py", "34001"], interval: 5s, timeout: 3s, retries: 12, start_period: 10s}
+
+  forecast:
+    <<: *app
+    command: ["uvicorn", "forecast_service.main:get_app", "--factory", "--host", "0.0.0.0", "--port", "34002"]
+    environment:
+      FEATURE_URL: http://feature:34001
+      MODEL_DIR: /models
+    volumes:
+      - models:/models
+    depends_on:
+      feature: {condition: service_healthy}
+      trainer: {condition: service_completed_successfully}
+    healthcheck: {test: ["CMD", "python", "docker/healthcheck.py", "34002"], interval: 5s, timeout: 3s, retries: 12, start_period: 10s}
+
+  replenishment:
+    <<: *app
+    command: ["uvicorn", "replenishment_service.main:get_app", "--factory", "--host", "0.0.0.0", "--port", "34003"]
+    environment:
+      FORECAST_URL: http://forecast:34002
+      INVENTORY_URL: http://event-ingest:34000
+    depends_on:
+      forecast: {condition: service_healthy}
+      event-ingest: {condition: service_healthy}
+    healthcheck: {test: ["CMD", "python", "docker/healthcheck.py", "34003"], interval: 5s, timeout: 3s, retries: 12, start_period: 10s}
+
+  allocation:
+    <<: *app
+    command: ["uvicorn", "allocation_service.main:get_app", "--factory", "--host", "0.0.0.0", "--port", "34004"]
+    environment:
+      INVENTORY_URL: http://event-ingest:34000
+      ALLOC_DB_PATH: /data/allocation.db
+    volumes:
+      - alloc-data:/data
+    depends_on:
+      event-ingest: {condition: service_healthy}
+    healthcheck: {test: ["CMD", "python", "docker/healthcheck.py", "34004"], interval: 5s, timeout: 3s, retries: 12, start_period: 10s}
+
+  order-promise:
+    <<: *app
+    command: ["uvicorn", "order_promise_service.main:get_app", "--factory", "--host", "0.0.0.0", "--port", "34005"]
+    environment:
+      INVENTORY_URL: http://event-ingest:34000
+      FORECAST_URL: http://forecast:34002
+    depends_on:
+      forecast: {condition: service_healthy}
+      event-ingest: {condition: service_healthy}
+    healthcheck: {test: ["CMD", "python", "docker/healthcheck.py", "34005"], interval: 5s, timeout: 3s, retries: 12, start_period: 10s}
+
+  copilot:
+    <<: *app
+    command: ["uvicorn", "copilot_service.main:get_app", "--factory", "--host", "0.0.0.0", "--port", "34006"]
+    environment:
+      INVENTORY_URL: http://event-ingest:34000
+      FORECAST_URL: http://forecast:34002
+      REPLENISHMENT_URL: http://replenishment:34003
+      PROMISE_URL: http://order-promise:34005
+      COPILOT_NARRATOR: ${COPILOT_NARRATOR:-rule}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      forecast: {condition: service_healthy}
+      replenishment: {condition: service_healthy}
+      order-promise: {condition: service_healthy}
+      event-ingest: {condition: service_healthy}
+    healthcheck: {test: ["CMD", "python", "docker/healthcheck.py", "34006"], interval: 5s, timeout: 3s, retries: 12, start_period: 10s}
+
+  api-gateway:
+    <<: *app
+    command: ["uvicorn", "api_gateway_service.main:get_app", "--factory", "--host", "0.0.0.0", "--port", "34007"]
+    environment:
+      INVENTORY_URL: http://event-ingest:34000
+      FEATURE_URL: http://feature:34001
+      FORECAST_URL: http://forecast:34002
+      REPLENISHMENT_URL: http://replenishment:34003
+      ALLOCATION_URL: http://allocation:34004
+      PROMISE_URL: http://order-promise:34005
+      COPILOT_URL: http://copilot:34006
+      GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:-}
+      GATEWAY_RATE_PER_SECOND: ${GATEWAY_RATE_PER_SECOND:-50}
+      GATEWAY_BURST: ${GATEWAY_BURST:-100}
+    ports:
+      - "127.0.0.1:34007:34007"
+    depends_on:
+      event-ingest: {condition: service_healthy}
+      feature: {condition: service_healthy}
+      forecast: {condition: service_healthy}
+      replenishment: {condition: service_healthy}
+      allocation: {condition: service_healthy}
+      order-promise: {condition: service_healthy}
+      copilot: {condition: service_healthy}
+    healthcheck: {test: ["CMD", "python", "docker/healthcheck.py", "34007"], interval: 5s, timeout: 3s, retries: 12, start_period: 10s}
+
+  # Optional streaming add-on (profile "streaming"). Event-ingest does not depend on it.
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.7
+    profiles: [streaming]
+    restart: unless-stopped
+    networks: [internal]
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --kafka-addr=internal://0.0.0.0:9092
+      - --advertise-kafka-addr=internal://redpanda:9092
+      - --pandaproxy-addr=internal://0.0.0.0:8082
+      - --advertise-pandaproxy-addr=internal://redpanda:8082
+    healthcheck: {test: ["CMD", "rpk", "cluster", "health", "--exit-when-healthy"], interval: 5s, timeout: 5s, retries: 20, start_period: 15s}
+
+  # One-shot: produces events to Redpanda and consumes them back into event-ingest.
+  #   docker compose --profile streaming run --rm replay
+  replay:
+    <<: *app
+    profiles: [streaming]
+    restart: "no"
+    command: ["python", "scripts/redpanda_replay.py", "--events", "/seed/events.jsonl",
+              "--proxy", "http://redpanda:8082", "--ingest", "http://event-ingest:34000", "--limit", "2000"]
+    volumes: ["./data/synth:/seed:ro"]
+    depends_on:
+      redpanda: {condition: service_healthy}
+      event-ingest: {condition: service_healthy}
+
+networks:
+  internal: {}
+
+volumes:
+  ingest-data:
+  alloc-data:
+  models:
+  mlflow-data:
