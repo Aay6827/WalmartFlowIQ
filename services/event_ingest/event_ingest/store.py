@@ -44,21 +44,36 @@ class EventStore:
             self._conn.commit()
 
     def insert_many(self, events: list[DemandEvent]) -> list[bool]:
-        """Insert events; returns one flag per event, True if newly inserted."""
+        """Insert events atomically; return True for newly inserted events."""
         flags: list[bool] = []
+
         with self._lock:
             cur = self._conn.cursor()
-            for e in events:
-                ts_utc = e.ts.astimezone(timezone.utc)
-                cur.execute(
-                    "INSERT OR IGNORE INTO events "
-                    "(event_id, event_type, item_id, region, node_id, ts, day, quantity) "
-                    "VALUES (?,?,?,?,?,?,?,?)",
-                    (e.event_id, e.event_type.value, e.item_id, e.region, e.node_id,
-                     ts_utc.isoformat(), ts_utc.date().isoformat(), e.quantity),
-                )
-                flags.append(cur.rowcount == 1)
-            self._conn.commit()
+            try:
+                for e in events:
+                    ts_utc = e.ts.astimezone(timezone.utc)
+                    cur.execute(
+                        "INSERT OR IGNORE INTO events "
+                        "(event_id, event_type, item_id, region, node_id, ts, day, quantity) "
+                        "VALUES (?,?,?,?,?,?,?,?)",
+                        (
+                            e.event_id,
+                            e.event_type.value,
+                            e.item_id,
+                            e.region,
+                            e.node_id,
+                            ts_utc.isoformat(),
+                            ts_utc.date().isoformat(),
+                            e.quantity,
+                        ),
+                    )
+                    flags.append(cur.rowcount == 1)
+
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+
         return flags
 
     def daily(self, item_id: str, start: date, end: date, region: str | None = None,
@@ -89,25 +104,41 @@ class EventStore:
             self._conn.close()
 
     def upsert_inventory(self, snapshots: list[InventorySnapshot]) -> int:
-        """One snapshot per (item, node, UTC day); the later timestamp wins. Returns rows applied."""
+        """Atomically upsert snapshots; later timestamps win within a UTC day."""
         applied = 0
+
         with self._lock:
             cur = self._conn.cursor()
-            for s in snapshots:
-                ts_utc = s.ts.astimezone(timezone.utc)
-                cur.execute(
-                    "INSERT INTO inventory "
-                    "(item_id, node_id, day, ts, node_type, on_hand, in_transit, reserved) "
-                    "VALUES (?,?,?,?,?,?,?,?) "
-                    "ON CONFLICT(item_id, node_id, day) DO UPDATE SET "
-                    "ts=excluded.ts, node_type=excluded.node_type, on_hand=excluded.on_hand, "
-                    "in_transit=excluded.in_transit, reserved=excluded.reserved "
-                    "WHERE excluded.ts >= inventory.ts",
-                    (s.item_id, s.node_id, ts_utc.date().isoformat(), ts_utc.isoformat(),
-                     s.node_type.value, s.on_hand, s.in_transit, s.reserved),
-                )
-                applied += cur.rowcount
-            self._conn.commit()
+            try:
+                for s in snapshots:
+                    ts_utc = s.ts.astimezone(timezone.utc)
+                    cur.execute(
+                        "INSERT INTO inventory "
+                        "(item_id, node_id, day, ts, node_type, on_hand, in_transit, reserved) "
+                        "VALUES (?,?,?,?,?,?,?,?) "
+                        "ON CONFLICT(item_id, node_id, day) DO UPDATE SET "
+                        "ts=excluded.ts, node_type=excluded.node_type, "
+                        "on_hand=excluded.on_hand, in_transit=excluded.in_transit, "
+                        "reserved=excluded.reserved "
+                        "WHERE excluded.ts >= inventory.ts",
+                        (
+                            s.item_id,
+                            s.node_id,
+                            ts_utc.date().isoformat(),
+                            ts_utc.isoformat(),
+                            s.node_type.value,
+                            s.on_hand,
+                            s.in_transit,
+                            s.reserved,
+                        ),
+                    )
+                    applied += cur.rowcount
+
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+
         return applied
 
     def latest_inventory(self, item_id: str, node_id: str, as_of: date) -> dict | None:

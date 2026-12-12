@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+import pytest
+
 from event_ingest.store import EventStore
 from flowiq_common import DemandEvent, EventType
 
@@ -25,3 +27,31 @@ def test_events_persist_across_reopen(tmp_path):
     s2 = EventStore(path)
     assert s2.count() == 1
     assert s2.insert_many([make("a")]) == [False]
+def test_insert_many_rolls_back_entire_batch_on_database_error():
+    import sqlite3
+
+    s = EventStore()
+
+    s._conn.execute(
+        """
+        CREATE TRIGGER fail_bad_event
+        BEFORE INSERT ON events
+        WHEN NEW.event_id = 'bad'
+        BEGIN
+            SELECT RAISE(ABORT, 'forced test failure');
+        END;
+        """
+    )
+    s._conn.commit()
+
+    with pytest.raises(sqlite3.IntegrityError, match="forced test failure"):
+        s.insert_many([make("good"), make("bad")])
+
+    assert s.count() == 0
+
+    # The connection remains usable after rollback.
+    assert s.insert_many([make("good")]) == [True]
+    assert s.count() == 1
+
+    s.close()
+

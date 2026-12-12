@@ -7,3 +7,7 @@ data/
 mlruns/
 *.egg-info/
 .terraform/
+
+*.bak
+*.backup-*
+*.[0-9]*-[0-9]*.bak
