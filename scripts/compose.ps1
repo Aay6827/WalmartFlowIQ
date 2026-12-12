@@ -19,7 +19,7 @@ switch ($Action) {
     & docker info *> $null
     if ($LASTEXITCODE -ne 0) { throw "Docker is not running. Start Docker Desktop and wait until it says Engine running." }
     foreach ($f in "catalog.json", "promos.json", "events.jsonl", "inventory.jsonl") {
-      if (-not (Test-Path "data\synth\$f")) { throw "data\synth\$f is missing. Run scripts\generate_data.py first." }
+      if (-not (Test-Path "data\synth\$f")) { throw "data\synth\$f is missing. Run: python -m flowiq_datagen --out data\synth" }
     }
     if (Test-Path scripts\services.ps1) { & .\scripts\services.ps1 stop | Out-Null }   # free ports 34000-34007
     # Build one image at a time: parallel pip downloads inside Docker timed out on slow links.

@@ -27,6 +27,8 @@ def test_events_persist_across_reopen(tmp_path):
     s2 = EventStore(path)
     assert s2.count() == 1
     assert s2.insert_many([make("a")]) == [False]
+
+
 def test_insert_many_rolls_back_entire_batch_on_database_error():
     import sqlite3
 

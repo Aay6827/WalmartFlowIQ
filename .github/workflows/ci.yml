@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            libs/*/pyproject.toml
+            services/*/pyproject.toml
+      - name: Install every package in one resolver pass
+        run: |
+          args=""
+          for d in libs/* services/*; do
+            if [ -f "$d/pyproject.toml" ]; then args="$args -e $d"; fi
+          done
+          python -m pip install pytest ruff $args
+      - name: Lint (syntax errors and undefined names)
+        run: ruff check --select E9,F63,F7,F82 libs services scripts
+      - name: Compose file is valid
+        run: docker compose config -q
+      - name: Unit tests
+        run: python -m pytest libs services -q
+
+  compose-e2e:
+    name: Compose stack end to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Generate the synthetic dataset (data/ is not committed)
+        run: |
+          python -m pip install -e libs/flowiq_common -e libs/flowiq_datagen httpx
+          python -m flowiq_datagen --out data/synth
+          ls -l data/synth
+      - name: Build images one at a time
+        run: |
+          docker compose build event-ingest
+          docker compose build trainer
+          docker compose build mlflow
+        env:
+          COMPOSE_PARALLEL_LIMIT: "1"
+      - name: Start the stack (seed, train, then services)
+        run: docker compose up -d
+      - name: Smoke test through the gateway
+        run: python scripts/compose_smoke.py --wait 900
+      - name: Redpanda replay
+        run: |
+          docker compose --profile streaming up -d redpanda
+          docker compose --profile streaming run --rm replay
+      - name: Show trainer result
+        if: always()
+        run: docker compose logs trainer --tail 30
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          docker compose --profile streaming ps -a
+          docker compose --profile streaming logs --tail 80
+      - name: Tear down
+        if: always()
+        run: docker compose --profile streaming down -v
