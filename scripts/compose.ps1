@@ -33,7 +33,8 @@ switch ($Action) {
   "smoke"  { python scripts\compose_smoke.py }
   "status" { Invoke-Docker compose --profile streaming ps -a }
   "logs"   { if ($Arg) { Invoke-Docker compose logs --tail 100 $Arg } else { Invoke-Docker compose logs --tail 40 } }
-  "replay" { Invoke-Docker compose --profile streaming up -d redpanda
+  "replay" { Invoke-Docker compose --profile streaming up -d --wait redpanda
+             & docker compose --profile streaming exec -T redpanda rpk topic create flowiq.demand-events -p 1 -r 1
              Invoke-Docker compose --profile streaming run --rm replay }
   "down"   { Invoke-Docker compose --profile streaming down }
   "reset"  { Invoke-Docker compose --profile streaming down -v }

@@ -65,10 +65,14 @@ jobs:
         run: docker compose up -d
       - name: Smoke test through the gateway
         run: python scripts/compose_smoke.py --wait 900
-      - name: Redpanda replay
+      - name: Start Redpanda and create the topic explicitly
         run: |
-          docker compose --profile streaming up -d redpanda
-          docker compose --profile streaming run --rm replay
+          docker compose --profile streaming up -d --wait redpanda
+          docker compose --profile streaming exec -T redpanda \
+            rpk topic create flowiq.demand-events -p 1 -r 1
+          docker compose --profile streaming exec -T redpanda rpk topic list
+      - name: Redpanda replay
+        run: docker compose --profile streaming run --rm replay
       - name: Show trainer result
         if: always()
         run: docker compose logs trainer --tail 30
@@ -76,7 +80,8 @@ jobs:
         if: failure()
         run: |
           docker compose --profile streaming ps -a
-          docker compose --profile streaming logs --tail 80
+          docker compose --profile streaming logs redpanda --tail 150
+          docker compose --profile streaming logs --tail 60 event-ingest api-gateway
       - name: Tear down
         if: always()
         run: docker compose --profile streaming down -v
