@@ -1,0 +1,208 @@
+{
+  "config": {
+    "rps": 2.0,
+    "baseline": 60.0,
+    "outage": 120.0,
+    "recovery": 120.0
+  },
+  "facts": {
+    "breaker_opened_at": 67.14667344093323,
+    "alert_fired_at": 86.70086288452148,
+    "alert_resolved_at": 192.2640142440796,
+    "t_stop_s": 60.003662109375,
+    "t_start_s": 180.00432300567627,
+    "stack_healthy_s_after_start": 10.477803468704224
+  },
+  "invariants": [
+    {
+      "name": "Gateway never returns 5xx for overview, promise, ask or allocation during the outage",
+      "passed": true,
+      "detail": "190/190 succeeded"
+    },
+    {
+      "name": "Every overview that starts during the outage is HTTP 200 and marked degraded",
+      "passed": true,
+      "detail": "45/45 (2 in flight at the stop excluded)"
+    },
+    {
+      "name": "Allocation (inventory only) is unaffected by the forecast outage",
+      "passed": true,
+      "detail": "48/48 created"
+    },
+    {
+      "name": "Direct forecast calls fail with 502/503 and never return a stale 200",
+      "passed": true,
+      "detail": "codes [502, 503]"
+    },
+    {
+      "name": "Once the breaker is open, forecast calls fail fast (p95 under 250 ms)",
+      "passed": true,
+      "detail": "p95 31 ms over 38 calls"
+    },
+    {
+      "name": "The forecast circuit breaker opened during the outage",
+      "passed": true,
+      "detail": "opened 7.1s after stop"
+    },
+    {
+      "name": "Overview returns to fully healthy after the restart",
+      "passed": true,
+      "detail": "first healthy overview 13.9s after start"
+    },
+    {
+      "name": "The ServiceDown alert for forecast fires within 60 s of the stop",
+      "passed": true,
+      "detail": "fired 26.7s after stop"
+    },
+    {
+      "name": "The ServiceDown alert resolves after recovery",
+      "passed": true,
+      "detail": "resolved 12.3s after start"
+    }
+  ],
+  "summary": {
+    "baseline": {
+      "overview": {
+        "n": 24,
+        "codes": {
+          "200": 24
+        },
+        "p50_ms": 786.2,
+        "p95_ms": 1541.4,
+        "degraded": 0
+      },
+      "promise": {
+        "n": 24,
+        "codes": {
+          "200": 24
+        },
+        "p50_ms": 569.8,
+        "p95_ms": 1081.8,
+        "degraded": 0
+      },
+      "ask": {
+        "n": 24,
+        "codes": {
+          "200": 24
+        },
+        "p50_ms": 49.0,
+        "p95_ms": 101.5,
+        "degraded": 0
+      },
+      "allocate": {
+        "n": 24,
+        "codes": {
+          "201": 24
+        },
+        "p50_ms": 71.8,
+        "p95_ms": 160.4,
+        "degraded": 0
+      },
+      "forecast": {
+        "n": 24,
+        "codes": {
+          "200": 24
+        },
+        "p50_ms": 214.7,
+        "p95_ms": 342.8,
+        "degraded": 0
+      }
+    },
+    "outage": {
+      "overview": {
+        "n": 47,
+        "codes": {
+          "200": 47
+        },
+        "p50_ms": 3974.1,
+        "p95_ms": 4167.7,
+        "degraded": 46
+      },
+      "promise": {
+        "n": 47,
+        "codes": {
+          "200": 47
+        },
+        "p50_ms": 3936.0,
+        "p95_ms": 4022.8,
+        "degraded": 46
+      },
+      "ask": {
+        "n": 48,
+        "codes": {
+          "200": 48
+        },
+        "p50_ms": 58.0,
+        "p95_ms": 152.9,
+        "degraded": 0
+      },
+      "allocate": {
+        "n": 48,
+        "codes": {
+          "201": 48
+        },
+        "p50_ms": 80.5,
+        "p95_ms": 357.5,
+        "degraded": 0
+      },
+      "forecast": {
+        "n": 48,
+        "codes": {
+          "502": 10,
+          "503": 38
+        },
+        "p50_ms": 12.7,
+        "p95_ms": 3902.6,
+        "degraded": 0
+      }
+    },
+    "recovery": {
+      "overview": {
+        "n": 50,
+        "codes": {
+          "200": 50
+        },
+        "p50_ms": 1316.9,
+        "p95_ms": 5744.5,
+        "degraded": 6
+      },
+      "promise": {
+        "n": 50,
+        "codes": {
+          "200": 50
+        },
+        "p50_ms": 1011.5,
+        "p95_ms": 5257.4,
+        "degraded": 7
+      },
+      "ask": {
+        "n": 49,
+        "codes": {
+          "200": 49
+        },
+        "p50_ms": 61.0,
+        "p95_ms": 316.1,
+        "degraded": 0
+      },
+      "allocate": {
+        "n": 49,
+        "codes": {
+          "201": 49
+        },
+        "p50_ms": 101.4,
+        "p95_ms": 583.3,
+        "degraded": 0
+      },
+      "forecast": {
+        "n": 49,
+        "codes": {
+          "503": 2,
+          "200": 47
+        },
+        "p50_ms": 253.6,
+        "p95_ms": 4377.4,
+        "degraded": 0
+      }
+    }
+  }
+}

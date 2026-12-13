@@ -5,9 +5,10 @@ from pathlib import Path
 TEXT = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(encoding="utf-8")
 
 
-def test_only_gateway_and_mlflow_publish_ports_and_only_on_loopback():
+def test_only_the_edge_and_ui_services_publish_ports_and_only_on_loopback():
     published = re.findall(r'ports:\s*\[?\s*-?\s*"?([^"\]\n]+)"?', TEXT)
-    assert sorted(published) == ["127.0.0.1:34007:34007", "127.0.0.1:34010:5000"]
+    assert sorted(published) == ["127.0.0.1:34007:34007", "127.0.0.1:34010:5000",
+                                 "127.0.0.1:34030:3000", "127.0.0.1:34090:9090"]
 
 
 def test_every_service_has_a_healthcheck_except_one_shot_jobs():
@@ -15,7 +16,8 @@ def test_every_service_has_a_healthcheck_except_one_shot_jobs():
     names = {b.split(":", 1)[0].strip(): b for b in blocks if b.strip()}
     one_shot = {"seed", "trainer", "replay"}
     assert set(names) >= {"event-ingest", "feature", "forecast", "replenishment", "allocation",
-                          "order-promise", "copilot", "api-gateway", "mlflow", "redpanda"}
+                          "order-promise", "copilot", "api-gateway", "mlflow", "redpanda",
+                          "prometheus", "grafana"}
     for name, body in names.items():
         assert ("healthcheck" in body) != (name in one_shot), name
 

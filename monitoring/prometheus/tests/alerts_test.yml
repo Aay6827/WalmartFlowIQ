@@ -1,0 +1,104 @@
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 5s
+
+tests:
+  - name: ServiceDown fires after 15 s of up == 0
+    interval: 5s
+    input_series:
+      - series: 'up{job="forecast"}'
+        values: "1 1 1 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: ServiceDown
+        exp_alerts: []
+      - eval_time: 35s
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: forecast}
+            exp_annotations: {summary: "forecast is down"}
+
+  - name: ServiceDown stays quiet while the service is up
+    interval: 5s
+    input_series:
+      - series: 'up{job="forecast"}'
+        values: "1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 35s
+        alertname: ServiceDown
+        exp_alerts: []
+
+  - name: Gateway 5xx ratio of 20 percent fires
+    interval: 5s
+    input_series:
+      - series: 'flowiq_gateway_requests_total{method="GET",path="/v1/overview",status="200"}'
+        values: "0+8x12"
+      - series: 'flowiq_gateway_requests_total{method="GET",path="/v1/overview",status="503"}'
+        values: "0+2x12"
+    alert_rule_test:
+      - eval_time: 55s
+        alertname: GatewayServerErrors
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Gateway 5xx ratio above 5%"}
+
+  - name: Gateway with no errors stays quiet
+    interval: 5s
+    input_series:
+      - series: 'flowiq_gateway_requests_total{method="GET",path="/v1/overview",status="200"}'
+        values: "0+10x12"
+    alert_rule_test:
+      - eval_time: 55s
+        alertname: GatewayServerErrors
+        exp_alerts: []
+
+  - name: An open breaker fires CircuitBreakerOpen even while it flaps to half-open
+    interval: 5s
+    input_series:
+      - series: 'flowiq_gateway_breaker_state{upstream="forecast"}'
+        values: "0 0 2 2 1 2 2 2"
+    alert_rule_test:
+      - eval_time: 35s
+        alertname: CircuitBreakerOpen
+        exp_alerts:
+          - exp_labels: {severity: critical, upstream: forecast}
+            exp_annotations: {summary: "Circuit breaker for forecast is open"}
+
+  - name: Confidence drift fires when the mean quote confidence is 0.80
+    interval: 1m
+    input_series:
+      - series: 'flowiq_promise_confidence_sum{job="order-promise"}'
+        values: "0+80x25"
+      - series: 'flowiq_promise_confidence_count{job="order-promise"}'
+        values: "0+100x25"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PromiseConfidenceDrift
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Mean promise confidence fell below 0.85"}
+
+  - name: Healthy confidence of 0.94 does not fire
+    interval: 1m
+    input_series:
+      - series: 'flowiq_promise_confidence_sum{job="order-promise"}'
+        values: "0+94x25"
+      - series: 'flowiq_promise_confidence_count{job="order-promise"}'
+        values: "0+100x25"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PromiseConfidenceDrift
+        exp_alerts: []
+
+  - name: ForecastNoModel fires as soon as a request is served without a model
+    interval: 1m
+    input_series:
+      - series: 'flowiq_forecast_no_model_total{job="forecast"}'
+        values: "0 0 0 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ForecastNoModel
+        exp_alerts:
+          - exp_labels: {severity: critical, job: forecast}
+            exp_annotations: {summary: "Forecast service is serving without a promoted model"}

@@ -1,0 +1,31 @@
+﻿groups:
+  - name: flowiq-core-availability
+    rules:
+      - alert: FlowIQCoreServiceDown
+        expr: up{job=~"flowiq-(api-gateway|event-ingest|feature|forecast|replenishment|allocation|order-promise|copilot)"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A WalmartFlowIQ core service is unreachable"
+          description: "Prometheus cannot scrape {{ $labels.job }} at {{ $labels.instance }}."
+
+      - alert: FlowIQPrometheusDown
+        expr: up{job="prometheus"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus self-scrape failed"
+          description: "Prometheus is not reporting its own metrics."
+
+  - name: flowiq-optional-components
+    rules:
+      - alert: FlowIQRedpandaDown
+        expr: up{job="flowiq-redpanda"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Optional Redpanda streaming service is unreachable"
+          description: "Redpanda metrics are unavailable. Check whether the streaming profile is running."

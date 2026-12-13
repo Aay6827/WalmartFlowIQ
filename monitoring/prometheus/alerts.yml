@@ -1,0 +1,89 @@
+# Alert rules. `for` durations are short so the incident drill shows them firing within a
+# minute; lengthen them for production use. Every metric name used here is checked against the
+# service source by the monitoring-files unit test.
+groups:
+  - name: flowiq-availability
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 15s
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.job }} is down"
+
+  - name: flowiq-gateway
+    rules:
+      - alert: GatewayServerErrors
+        expr: |
+          sum(rate(flowiq_gateway_requests_total{status=~"5.."}[30s]))
+            / sum(rate(flowiq_gateway_requests_total[30s])) > 0.05
+          and sum(rate(flowiq_gateway_requests_total[30s])) > 0.5
+        for: 15s
+        labels: {severity: critical}
+        annotations:
+          summary: "Gateway 5xx ratio above 5%"
+      - alert: GatewayLatencyP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(flowiq_gateway_request_duration_seconds_bucket[1m]))) > 1.5
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "Gateway p95 latency above 1.5 s"
+      - alert: CircuitBreakerOpen
+        # The gauge is sampled at scrape time and alternates open and half-open while an
+        # upstream keeps failing, so look at the maximum over a short window.
+        expr: max_over_time(flowiq_gateway_breaker_state[20s]) >= 2
+        for: 5s
+        labels: {severity: critical}
+        annotations:
+          summary: "Circuit breaker for {{ $labels.upstream }} is open"
+      - alert: GatewayRateLimiting
+        expr: sum(rate(flowiq_gateway_rejected_total{reason="rate_limited"}[1m])) > 1
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "Gateway is rejecting requests with 429"
+      - alert: OverviewDegraded
+        expr: sum(rate(flowiq_gateway_overview_degraded_total[1m])) > 0
+        for: 15s
+        labels: {severity: warning}
+        annotations:
+          summary: "Overview responses are missing sections"
+
+  - name: flowiq-models-and-dependencies
+    rules:
+      - alert: ForecastNoModel
+        expr: increase(flowiq_forecast_no_model_total[5m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Forecast service is serving without a promoted model"
+      - alert: PromiseQuotesDegraded
+        expr: |
+          sum(rate(flowiq_promise_degraded_total[1m]))
+            / sum(rate(flowiq_promise_quotes_total[1m])) > 0.2
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 20% of promise quotes were made without a forecast"
+      - alert: PromiseConfidenceDrift
+        # Model drift proxy: if demand moves away from what the model learned, stock-confidence
+        # falls. The synthetic demo baseline is a mean near 0.94.
+        expr: |
+          sum(rate(flowiq_promise_confidence_sum[15m]))
+            / sum(rate(flowiq_promise_confidence_count[15m])) < 0.85
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Mean promise confidence fell below 0.85"
+      - alert: CopilotUngroundedAnswers
+        expr: increase(flowiq_copilot_ungrounded_answers_total[10m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Copilot produced answers that failed the grounding check"
+      - alert: UpstreamErrors
+        expr: sum by (job) (rate({__name__=~"flowiq_.*_upstream_errors_total"}[1m])) > 0.1
+        for: 15s
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.job }} is failing calls to a dependency"

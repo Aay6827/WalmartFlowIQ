@@ -5,6 +5,8 @@
     .\scripts\compose.ps1 status    container state
     .\scripts\compose.ps1 logs [service]
     .\scripts\compose.ps1 replay    produce events to Redpanda and consume them into ingest
+    .\scripts\compose.ps1 monitor   start Prometheus (34090) and Grafana (34030)
+    .\scripts\compose.ps1 drill     stop the forecast service under load and write docs\incidents\ report
     .\scripts\compose.ps1 down      stop the stack (keeps volumes)
     .\scripts\compose.ps1 reset     stop the stack and DELETE its volumes (data, models, MLflow)
 #>
@@ -36,7 +38,10 @@ switch ($Action) {
   "replay" { Invoke-Docker compose --profile streaming up -d --wait redpanda
              & docker compose --profile streaming exec -T redpanda rpk topic create flowiq.demand-events -p 1 -r 1
              Invoke-Docker compose --profile streaming run --rm replay }
-  "down"   { Invoke-Docker compose --profile streaming down }
-  "reset"  { Invoke-Docker compose --profile streaming down -v }
-  default  { throw "Unknown action '$Action'. Use up, smoke, status, logs, replay, down or reset." }
+  "monitor" { Invoke-Docker compose --profile monitoring up -d --wait prometheus grafana
+              Write-Host "Prometheus http://127.0.0.1:34090   Grafana http://127.0.0.1:34030 (admin / flowiq-local)" }
+  "drill"   { python scripts\run_incident_drill.py }
+  "down"   { Invoke-Docker compose --profile streaming --profile monitoring down }
+  "reset"  { Invoke-Docker compose --profile streaming --profile monitoring down -v }
+  default  { throw "Unknown action '$Action'. Use up, smoke, status, logs, replay, monitor, drill, down or reset." }
 }

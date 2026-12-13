@@ -37,6 +37,11 @@ jobs:
         run: ruff check --select E9,F63,F7,F82 libs services scripts
       - name: Compose file is valid
         run: docker compose config -q
+      - name: Prometheus config, alert rules and alert unit tests (promtool)
+        run: |
+          for c in "check config /p/prometheus.yml" "check rules /p/alerts.yml" "test rules /p/tests/alerts_test.yml"; do
+            docker run --rm --entrypoint promtool -v "$PWD/monitoring/prometheus:/p:ro" prom/prometheus:v3.15.0 $c
+          done
       - name: Unit tests
         run: python -m pytest libs services -q
 

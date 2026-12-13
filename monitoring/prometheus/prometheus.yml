@@ -1,0 +1,26 @@
+# Scrape every FlowIQ service on the internal Compose network.
+# 5 s intervals keep the incident drill responsive; use 15 s or more in production.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: event-ingest
+    static_configs: [{targets: ["event-ingest:34000"]}]
+  - job_name: feature
+    static_configs: [{targets: ["feature:34001"]}]
+  - job_name: forecast
+    static_configs: [{targets: ["forecast:34002"]}]
+  - job_name: replenishment
+    static_configs: [{targets: ["replenishment:34003"]}]
+  - job_name: allocation
+    static_configs: [{targets: ["allocation:34004"]}]
+  - job_name: order-promise
+    static_configs: [{targets: ["order-promise:34005"]}]
+  - job_name: copilot
+    static_configs: [{targets: ["copilot:34006"]}]
+  - job_name: api-gateway
+    static_configs: [{targets: ["api-gateway:34007"]}]

@@ -1,5 +1,5 @@
-# WalmartFlowIQ stack. Only the api-gateway (34007) and the MLflow UI (34010) are published,
-# both on 127.0.0.1. Every other service is reachable only on the internal network.
+# WalmartFlowIQ stack. Only the api-gateway (34007), the MLflow UI (34010) and, with the
+# monitoring profile, Grafana (34030) and Prometheus (34090) are published, all on 127.0.0.1. Every other service is reachable only on the internal network.
 #
 #   docker compose up -d --build            core stack (seeds data and trains on first run)
 #   docker compose --profile streaming up -d redpanda     add Redpanda (Kafka-compatible)
@@ -164,6 +164,38 @@ services:
       copilot: {condition: service_healthy}
     healthcheck: {test: ["CMD", "python", "docker/healthcheck.py", "34007"], interval: 5s, timeout: 3s, retries: 12, start_period: 10s}
 
+  # Optional monitoring add-on (profile "monitoring"):
+  #   docker compose --profile monitoring up -d prometheus grafana
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    networks: [internal]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=2d"]
+    volumes: ["./monitoring/prometheus:/etc/prometheus:ro", "prometheus-data:/prometheus"]
+    ports: ["127.0.0.1:34090:9090"]
+    healthcheck: {test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/healthy"], interval: 5s, timeout: 3s, retries: 12, start_period: 5s}
+
+  grafana:
+    image: grafana/grafana:13.2.3
+    profiles: [monitoring]
+    restart: unless-stopped
+    networks: [internal]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-flowiq-local}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:34030:3000"]
+    depends_on:
+      prometheus: {condition: service_healthy}
+    healthcheck: {test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"], interval: 5s, timeout: 3s, retries: 20, start_period: 15s}
+
   # Optional streaming add-on (profile "streaming"). Event-ingest does not depend on it.
   redpanda:
     image: docker.redpanda.com/redpandadata/redpanda:v24.3.7
@@ -203,3 +235,5 @@ volumes:
   alloc-data:
   models:
   mlflow-data:
+  prometheus-data:
+  grafana-data:
