@@ -55,3 +55,12 @@ def test_every_alert_has_a_severity_and_the_unit_tests_cover_the_core_ones():
 def test_prometheus_scrapes_every_service():
     cfg = (ROOT / "monitoring/prometheus/prometheus.yml").read_text("utf-8")
     assert set(re.findall(r"job_name: (\S+)", cfg)) == SERVICES
+
+
+def test_every_rule_file_in_the_prometheus_folder_is_loaded():
+    """A rule file nobody loads silently does nothing; fail instead of letting one linger."""
+    folder = ROOT / "monitoring" / "prometheus"
+    cfg = (folder / "prometheus.yml").read_text(encoding="utf-8")
+    loaded = set(re.findall(r"^\s*-\s*([\w./-]+\.ya?ml)\s*$", cfg, flags=re.M))
+    on_disk = {p.name for p in folder.glob("*.yml")} - {"prometheus.yml"}
+    assert on_disk == loaded, f"files not in rule_files: {on_disk - loaded}; listed but missing: {loaded - on_disk}"
