@@ -1,0 +1,191 @@
+{
+  "meta": {
+    "generated": "2026-12-14 09:20",
+    "pairs": 150,
+    "pairs_excluded": 0,
+    "first_day": "2026-10-25",
+    "last_day": "2026-11-23",
+    "days": 30,
+    "decisions": 4500,
+    "lead_time": 4,
+    "lt_std": 0.82,
+    "review": 1,
+    "service_level": 0.95,
+    "model_versions": [
+      "hgbq-2026-11-27-n116550-815be51f-cqr"
+    ],
+    "correlation": 0.3,
+    "policy_lt_std": 0.82
+  },
+  "results": {
+    "policy": {
+      "coverage": 0.9922222222222222,
+      "covered": 4465,
+      "decisions": 4500,
+      "coverage_ci": [
+        0.9892026046677013,
+        0.9944021473289054
+      ],
+      "mean_S": 217.4088888888889,
+      "sim": {
+        "fill_rate": 0.988359981530598,
+        "in_stock_rate": 0.9782608695652174,
+        "avg_on_hand_per_pair": 81.37739130434782,
+        "days_of_stock": 3.014721831477445,
+        "orders": 1820,
+        "units_ordered": 81308,
+        "stockout_pair_days": 75,
+        "pair_days": 3450
+      }
+    },
+    "baseline": {
+      "coverage": 0.8191111111111111,
+      "covered": 3686,
+      "decisions": 4500,
+      "coverage_ci": [
+        0.8075936714888923,
+        0.8300841722434451
+      ],
+      "mean_S": 183.40155555555555,
+      "sim": {
+        "fill_rate": 0.9022088116228376,
+        "in_stock_rate": 0.8753623188405797,
+        "avg_on_hand_per_pair": 60.375942028985506,
+        "days_of_stock": 2.236698272251871,
+        "orders": 1749,
+        "units_ordered": 83180,
+        "stockout_pair_days": 430,
+        "pair_days": 3450
+      }
+    }
+  },
+  "sweep": [
+    {
+      "service_level": 0.8,
+      "policy": {
+        "coverage": 0.9108888888888889,
+        "fill_rate": 0.9429810903389995,
+        "in_stock_rate": 0.9052173913043479,
+        "avg_on_hand": 47.918260869565216
+      },
+      "baseline": {
+        "coverage": 0.7162222222222222,
+        "fill_rate": 0.8537481074231963,
+        "in_stock_rate": 0.8240579710144927,
+        "avg_on_hand": 44.26608695652174
+      }
+    },
+    {
+      "service_level": 0.85,
+      "policy": {
+        "coverage": 0.9477777777777778,
+        "fill_rate": 0.9605162842140303,
+        "in_stock_rate": 0.9318840579710145,
+        "avg_on_hand": 55.247536231884055
+      },
+      "baseline": {
+        "coverage": 0.7451111111111111,
+        "fill_rate": 0.867825657435545,
+        "in_stock_rate": 0.8437681159420289,
+        "avg_on_hand": 47.8327536231884
+      }
+    },
+    {
+      "service_level": 0.9,
+      "policy": {
+        "coverage": 0.9744444444444444,
+        "fill_rate": 0.9757428028391336,
+        "in_stock_rate": 0.956231884057971,
+        "avg_on_hand": 65.33333333333333
+      },
+      "baseline": {
+        "coverage": 0.7775555555555556,
+        "fill_rate": 0.883438744939706,
+        "in_stock_rate": 0.8623188405797102,
+        "avg_on_hand": 52.564927536231885
+      }
+    },
+    {
+      "service_level": 0.93,
+      "policy": {
+        "coverage": 0.9864444444444445,
+        "fill_rate": 0.9842365801539833,
+        "in_stock_rate": 0.9692753623188406,
+        "avg_on_hand": 73.66869565217391
+      },
+      "baseline": {
+        "coverage": 0.7971111111111111,
+        "fill_rate": 0.8937579864056611,
+        "in_stock_rate": 0.8663768115942029,
+        "avg_on_hand": 56.848985507246375
+      }
+    },
+    {
+      "service_level": 0.95,
+      "policy": {
+        "coverage": 0.9922222222222222,
+        "fill_rate": 0.988359981530598,
+        "in_stock_rate": 0.9782608695652174,
+        "avg_on_hand": 81.37739130434782
+      },
+      "baseline": {
+        "coverage": 0.8191111111111111,
+        "fill_rate": 0.9022088116228376,
+        "in_stock_rate": 0.8753623188405797,
+        "avg_on_hand": 60.375942028985506
+      }
+    },
+    {
+      "service_level": 0.97,
+      "policy": {
+        "coverage": 0.9955555555555555,
+        "fill_rate": 0.9928269996885973,
+        "in_stock_rate": 0.9855072463768116,
+        "avg_on_hand": 92.21420289855072
+      },
+      "baseline": {
+        "coverage": 0.8388888888888889,
+        "fill_rate": 0.9137092357748021,
+        "in_stock_rate": 0.8898550724637682,
+        "avg_on_hand": 65.38724637681159
+      }
+    },
+    {
+      "service_level": 0.99,
+      "policy": {
+        "coverage": 0.9986666666666667,
+        "fill_rate": 0.9983356062151685,
+        "in_stock_rate": 0.9953623188405797,
+        "avg_on_hand": 114.09333333333333
+      },
+      "baseline": {
+        "coverage": 0.874,
+        "fill_rate": 0.9299129146219679,
+        "in_stock_rate": 0.9089855072463768,
+        "avg_on_hand": 75.86173913043478
+      }
+    }
+  ],
+  "per_node_coverage": {
+    "DC-BLR": {
+      "covered": 893,
+      "decisions": 900
+    },
+    "DC-DEL": {
+      "covered": 894,
+      "decisions": 900
+    },
+    "DC-HYD": {
+      "covered": 892,
+      "decisions": 900
+    },
+    "DC-KOL": {
+      "covered": 892,
+      "decisions": 900
+    },
+    "DC-MUM": {
+      "covered": 894,
+      "decisions": 900
+    }
+  }
+}
