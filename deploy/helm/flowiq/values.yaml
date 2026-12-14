@@ -19,7 +19,7 @@ storage:
 gateway:
   nodePort: 30007                  # kind maps this to 127.0.0.1:34107 on the host
   apiKeys: ""                      # comma separated; stored in a Secret when set
-  ratePerSecond: "60"
+  ratePerSecond: "50"
   burst: "100"
 
 mlflow:
