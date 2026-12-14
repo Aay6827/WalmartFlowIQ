@@ -1,0 +1,150 @@
+{{- range $name, $svc := .Values.services }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    {{- include "flowiq.labels" $ | nindent 4 }}
+spec:
+  replicas: 1
+  {{- if $svc.volumes }}
+  strategy:
+    type: Recreate          # SQLite on a ReadWriteOnce volume: never two pods at once
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}
+        {{- include "flowiq.labels" $ | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ $svc.port | quote }}
+        prometheus.io/path: /metrics
+    spec:
+      securityContext:
+        {{- include "flowiq.podSecurity" $ | nindent 8 }}
+      {{- if or $svc.volumes $svc.datagen $svc.waitForModel }}
+      initContainers:
+        {{- range $svc.volumes }}
+        {{- $mounts := printf "- {name: %s, mountPath: %s}" .claim .mountPath }}
+        {{- include "flowiq.fixPerms" (dict "root" $ "paths" .mountPath "mounts" $mounts) | nindent 8 }}
+        {{- end }}
+        {{- if $svc.datagen }}
+        - name: datagen
+          image: {{ $.Values.image.app }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["python", "-m", "flowiq_datagen", "--out", "/seed"]
+          securityContext:
+            {{- include "flowiq.containerSecurity" $ | nindent 12 }}
+          volumeMounts:
+            - {name: seed, mountPath: /seed}
+            - {name: tmp, mountPath: /tmp}
+        {{- end }}
+        {{- if $svc.waitForModel }}
+        - name: wait-for-model
+          image: {{ $.Values.image.app }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["sh", "-c", "until [ -f /models/.trained-{{ include "flowiq.bootstrapHash" $ }} ]; do echo 'waiting for the bootstrap job to promote a model'; sleep 3; done"]
+          securityContext:
+            {{- include "flowiq.containerSecurity" $ | nindent 12 }}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ $.Values.image.app }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["uvicorn", "{{ $svc.module }}:get_app", "--factory", "--host", "0.0.0.0", "--port", "{{ $svc.port }}"]
+          ports:
+            - {name: http, containerPort: {{ $svc.port }}}
+          {{- if or $svc.env $svc.gateway }}
+          env:
+            {{- range $k, $v := $svc.env }}
+            - {name: {{ $k }}, value: {{ $v | quote }}}
+            {{- end }}
+            {{- if $svc.gateway }}
+            - {name: GATEWAY_RATE_PER_SECOND, value: {{ $.Values.gateway.ratePerSecond | quote }}}
+            - {name: GATEWAY_BURST, value: {{ $.Values.gateway.burst | quote }}}
+            {{- if $.Values.gateway.apiKeys }}
+            - name: GATEWAY_API_KEYS
+              valueFrom:
+                secretKeyRef: {name: gateway-api-keys, key: keys}
+            {{- end }}
+            {{- end }}
+          {{- end }}
+          securityContext:
+            {{- include "flowiq.containerSecurity" $ | nindent 12 }}
+          resources:
+            {{- toYaml (default $.Values.defaultResources $svc.resources) | nindent 12 }}
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if $svc.datagen }}
+            - {name: seed, mountPath: /seed, readOnly: true}
+            {{- end }}
+            {{- range $svc.volumes }}
+            - {name: {{ .claim }}, mountPath: {{ .mountPath }}}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 128Mi}
+        {{- if $svc.datagen }}
+        - name: seed
+          emptyDir: {sizeLimit: 128Mi}
+        {{- end }}
+        {{- range $svc.volumes }}
+        - name: {{ .claim }}
+          persistentVolumeClaim: {claimName: flowiq-{{ .claim }}}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    {{- include "flowiq.labels" $ | nindent 4 }}
+spec:
+  {{- if $svc.gateway }}
+  type: NodePort
+  {{- end }}
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+  ports:
+    - name: http
+      port: {{ $svc.port }}
+      targetPort: http
+      {{- if $svc.gateway }}
+      nodePort: {{ $.Values.gateway.nodePort }}
+      {{- end }}
+{{- end }}
+{{- if .Values.gateway.apiKeys }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gateway-api-keys
+  labels:
+    {{- include "flowiq.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  keys: {{ .Values.gateway.apiKeys | quote }}
+{{- end }}

@@ -32,7 +32,7 @@ jobs:
           for d in libs/* services/*; do
             if [ -f "$d/pyproject.toml" ]; then args="$args -e $d"; fi
           done
-          python -m pip install pytest ruff $args
+          python -m pip install pytest ruff pyyaml $args
       - name: Lint (syntax errors and undefined names)
         run: ruff check --select E9,F63,F7,F82 libs services scripts
       - name: Compose file is valid
@@ -90,3 +90,18 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose --profile streaming down -v
+
+  helm-chart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Helm lint
+        run: helm lint deploy/helm/flowiq
+      - name: Render the chart
+        run: helm template flowiq deploy/helm/flowiq --namespace flowiq > rendered.yaml
+      - name: Validate rendered manifests with kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          ./kubeconform -strict -summary -kubernetes-version 1.31.0 rendered.yaml

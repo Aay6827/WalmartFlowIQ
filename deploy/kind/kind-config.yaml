@@ -1,0 +1,10 @@
+# Single-node kind cluster for WalmartFlowIQ. Host ports are loopback only, and differ from the
+# Compose stack (34007, 34010) so both can run side by side.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: flowiq
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - {containerPort: 30007, hostPort: 34107, listenAddress: "127.0.0.1", protocol: TCP}   # api-gateway
+      - {containerPort: 30010, hostPort: 34110, listenAddress: "127.0.0.1", protocol: TCP}   # MLflow UI

@@ -1,0 +1,87 @@
+# WalmartFlowIQ on Kubernetes. Mirrors docker-compose.yml: same images, ports and environment.
+image:
+  app: flowiq-app:local            # built by `docker compose build`, loaded into kind with `kind load`
+  trainer: flowiq-trainer:local
+  mlflow: flowiq-mlflow:local
+  pullPolicy: IfNotPresent
+
+# Bump to force a new bootstrap run (seed + train) on upgrade; it is also re-run when an image changes.
+bootstrap:
+  revision: "1"
+
+storage:
+  className: ""                    # "" = cluster default (kind: standard / local-path)
+  ingest: 1Gi
+  allocation: 256Mi
+  models: 1Gi
+  mlflow: 1Gi
+
+gateway:
+  nodePort: 30007                  # kind maps this to 127.0.0.1:34107 on the host
+  apiKeys: ""                      # comma separated; stored in a Secret when set
+  ratePerSecond: "50"
+  burst: "100"
+
+mlflow:
+  nodePort: 30010                  # kind maps this to 127.0.0.1:34110
+
+networkPolicy:
+  enabled: true                    # only takes effect if the cluster CNI enforces NetworkPolicy
+
+# One entry per service. `volumes` names a persistent claim (see templates/pvc.yaml).
+services:
+  event-ingest:
+    module: event_ingest.main
+    port: 34000
+    env: {EVENT_DB_PATH: /data/event_ingest.db}
+    volumes: [{claim: ingest, mountPath: /data}]
+  feature:
+    module: feature_service.main
+    port: 34001
+    env: {INGEST_URL: "http://event-ingest:34000", PROMOS_PATH: /seed/promos.json}
+    datagen: true                  # generates the synthetic promos file into /seed before starting
+  forecast:
+    module: forecast_service.main
+    port: 34002
+    env: {FEATURE_URL: "http://feature:34001", MODEL_DIR: /models}
+    volumes: [{claim: models, mountPath: /models}]
+    waitForModel: true             # waits for the bootstrap job to promote a model
+    resources: {requests: {cpu: 200m, memory: 384Mi}, limits: {memory: 1Gi}}
+  replenishment:
+    module: replenishment_service.main
+    port: 34003
+    env: {FORECAST_URL: "http://forecast:34002", INVENTORY_URL: "http://event-ingest:34000"}
+  allocation:
+    module: allocation_service.main
+    port: 34004
+    env: {INVENTORY_URL: "http://event-ingest:34000", ALLOC_DB_PATH: /data/allocation.db}
+    volumes: [{claim: allocation, mountPath: /data}]
+  order-promise:
+    module: order_promise_service.main
+    port: 34005
+    env: {INVENTORY_URL: "http://event-ingest:34000", FORECAST_URL: "http://forecast:34002"}
+  copilot:
+    module: copilot_service.main
+    port: 34006
+    env:
+      INVENTORY_URL: "http://event-ingest:34000"
+      FORECAST_URL: "http://forecast:34002"
+      REPLENISHMENT_URL: "http://replenishment:34003"
+      PROMISE_URL: "http://order-promise:34005"
+      COPILOT_NARRATOR: rule
+  api-gateway:
+    module: api_gateway_service.main
+    port: 34007
+    gateway: true                  # extra env and the NodePort Service come from the gateway: block
+    env:
+      INVENTORY_URL: "http://event-ingest:34000"
+      FEATURE_URL: "http://feature:34001"
+      FORECAST_URL: "http://forecast:34002"
+      REPLENISHMENT_URL: "http://replenishment:34003"
+      ALLOCATION_URL: "http://allocation:34004"
+      PROMISE_URL: "http://order-promise:34005"
+      COPILOT_URL: "http://copilot:34006"
+
+defaultResources:
+  requests: {cpu: 100m, memory: 160Mi}
+  limits: {memory: 512Mi}

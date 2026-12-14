@@ -1,0 +1,6 @@
+WalmartFlowIQ is installing. The first start generates data, loads it and trains a model (a few minutes).
+
+  kubectl -n {{ .Release.Namespace }} get pods
+  kubectl -n {{ .Release.Namespace }} logs job/flowiq-bootstrap-{{ include "flowiq.bootstrapHash" . }} -c trainer
+
+Gateway: NodePort {{ .Values.gateway.nodePort }} (kind config maps it to 127.0.0.1:34107).

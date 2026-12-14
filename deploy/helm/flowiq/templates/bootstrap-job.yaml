@@ -1,0 +1,100 @@
+{{- $hash := include "flowiq.bootstrapHash" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flowiq-bootstrap-scripts
+  labels:
+    {{- include "flowiq.labels" . | nindent 4 }}
+data:
+  wait_for.py: |
+    """Block until every URL answers 200, or exit non-zero after the timeout."""
+    import sys, time, urllib.request
+
+    deadline = time.time() + int(sys.argv[1])
+    for url in sys.argv[2:]:
+        while True:
+            try:
+                with urllib.request.urlopen(url, timeout=3) as r:
+                    if r.status == 200:
+                        break
+            except Exception:
+                pass
+            if time.time() > deadline:
+                sys.exit("timed out waiting for " + url)
+            time.sleep(3)
+        print("up:", url, flush=True)
+---
+# One-shot: generate the synthetic data, load it into event-ingest, train, promote, write a marker.
+# The Job name carries a hash of its inputs, so a new image or `bootstrap.revision` gives a new Job
+# (Jobs are immutable) and the forecast service waits for the matching marker.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: flowiq-bootstrap-{{ $hash }}
+  labels:
+    app.kubernetes.io/name: bootstrap
+    {{- include "flowiq.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bootstrap
+        {{- include "flowiq.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        {{- include "flowiq.podSecurity" . | nindent 8 }}
+      initContainers:
+        {{- include "flowiq.fixPerms" (dict "root" . "paths" "/models" "mounts" "- {name: models, mountPath: /models}") | nindent 8 }}
+        - name: datagen
+          image: {{ .Values.image.app }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "flowiq_datagen", "--out", "/seed"]
+          securityContext:
+            {{- include "flowiq.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - {name: seed, mountPath: /seed}
+            - {name: tmp, mountPath: /tmp}
+        - name: wait-for-dependencies
+          image: {{ .Values.image.app }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "/scripts/wait_for.py", "900", "http://event-ingest:34000/healthz", "http://mlflow:5000/health"]
+          securityContext:
+            {{- include "flowiq.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+        - name: seed
+          image: {{ .Values.image.app }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "python scripts/load_events.py --file /seed/events.jsonl --url http://event-ingest:34000 && python scripts/load_inventory.py --file /seed/inventory.jsonl --url http://event-ingest:34000"]
+          securityContext:
+            {{- include "flowiq.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - {name: seed, mountPath: /seed, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: trainer
+          image: {{ .Values.image.trainer }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "python -m forecast_service.train --ingest-url http://event-ingest:34000 --catalog /seed/catalog.json --promos /seed/promos.json --model-dir /models --mlflow --mlflow-uri http://mlflow:5000 && touch /models/.trained-{{ $hash }}"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {memory: 2Gi}
+          volumeMounts:
+            - {name: seed, mountPath: /seed, readOnly: true}
+            - {name: models, mountPath: /models}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: seed
+          emptyDir: {sizeLimit: 128Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+        - name: scripts
+          configMap: {name: flowiq-bootstrap-scripts}
+        - name: models
+          persistentVolumeClaim: {claimName: flowiq-models}

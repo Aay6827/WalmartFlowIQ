@@ -1,0 +1,20 @@
+{{- $root := . }}
+{{- range $claim, $size := dict "ingest" .Values.storage.ingest "allocation" .Values.storage.allocation "models" .Values.storage.models "mlflow" .Values.storage.mlflow }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: flowiq-{{ $claim }}
+  labels:
+    {{- include "flowiq.labels" $root | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep      # training data and models survive `helm uninstall`
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- if $root.Values.storage.className }}
+  storageClassName: {{ $root.Values.storage.className }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $size }}
+{{- end }}

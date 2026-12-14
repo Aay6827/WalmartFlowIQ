@@ -1,0 +1,42 @@
+{{- if .Values.networkPolicy.enabled }}
+# Default deny for ingress, then allow traffic between pods of this release and the gateway's own port.
+# These objects only restrict traffic if the cluster's CNI enforces NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  labels:
+    {{- include "flowiq.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  labels:
+    {{- include "flowiq.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gateway-and-mlflow-ui
+  labels:
+    {{- include "flowiq.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [api-gateway, mlflow]}
+  policyTypes: ["Ingress"]
+  ingress:
+    - ports:
+        - {port: 34007, protocol: TCP}
+        - {port: 5000, protocol: TCP}
+{{- end }}

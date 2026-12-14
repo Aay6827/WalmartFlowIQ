@@ -1,0 +1,6 @@
+apiVersion: v2
+name: flowiq
+description: WalmartFlowIQ - forecast-to-fulfilment platform (8 FastAPI services, MLflow, one-shot bootstrap job)
+type: application
+version: 0.1.0
+appVersion: "local"
