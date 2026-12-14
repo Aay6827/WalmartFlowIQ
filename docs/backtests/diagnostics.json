@@ -1,0 +1,103 @@
+{
+  "meta": {
+    "generated": "2026-12-14 23:18",
+    "first": "2026-10-25",
+    "last": "2026-11-23",
+    "service_level": 0.95
+  },
+  "weekly": [
+    {
+      "week": 1,
+      "first": "2026-10-25",
+      "last": "2026-10-31",
+      "decisions": 1050,
+      "policy_coverage": 0.9866666666666667,
+      "baseline_coverage": 0.559047619047619,
+      "baseline_ci": [
+        0.5288545650068686,
+        0.5888101770188778
+      ],
+      "avg_actual": 158.63904761904763,
+      "baseline_mean_forecast": 120.40986394557834,
+      "policy_mean_forecast": 158.55710190476196
+    },
+    {
+      "week": 2,
+      "first": "2026-11-01",
+      "last": "2026-11-07",
+      "decisions": 1050,
+      "policy_coverage": 0.9933333333333333,
+      "baseline_coverage": 0.780952380952381,
+      "baseline_ci": [
+        0.7549354180999263,
+        0.8049210157322549
+      ],
+      "avg_actual": 155.63142857142856,
+      "baseline_mean_forecast": 140.40578231292508,
+      "policy_mean_forecast": 158.42754666666661
+    },
+    {
+      "week": 3,
+      "first": "2026-11-08",
+      "last": "2026-11-14",
+      "decisions": 1050,
+      "policy_coverage": 0.9952380952380953,
+      "baseline_coverage": 0.9723809523809523,
+      "baseline_ci": [
+        0.9606158081512329,
+        0.9807021280547396
+      ],
+      "avg_actual": 122.08666666666667,
+      "baseline_mean_forecast": 155.3778911564624,
+      "policy_mean_forecast": 127.38839333333333
+    },
+    {
+      "week": 4,
+      "first": "2026-11-15",
+      "last": "2026-11-21",
+      "decisions": 1050,
+      "policy_coverage": 0.9914285714285714,
+      "baseline_coverage": 0.9247619047619048,
+      "baseline_ci": [
+        0.9072125759230891,
+        0.9392144392943782
+      ],
+      "avg_actual": 118.50190476190477,
+      "baseline_mean_forecast": 136.2244897959185,
+      "policy_mean_forecast": 120.43308476190465
+    },
+    {
+      "week": 5,
+      "first": "2026-11-22",
+      "last": "2026-11-23",
+      "decisions": 300,
+      "policy_coverage": 1.0,
+      "baseline_coverage": 0.9566666666666667,
+      "baseline_ci": [
+        0.927281870871939,
+        0.9745037963967957
+      ],
+      "avg_actual": 107.20666666666666,
+      "baseline_mean_forecast": 123.84880952380959,
+      "policy_mean_forecast": 109.31581333333325
+    }
+  ],
+  "correlation": {
+    "windows": 4500,
+    "avg_pairwise_corr": 0.0726841881525491,
+    "corr_by_lag": {
+      "1": 0.0749071008751264,
+      "2": 0.08257256224230798,
+      "3": 0.06334347522061243,
+      "4": 0.052720266385594794
+    },
+    "implied_rho": -0.023175583636984784,
+    "z_mean": -0.02999210074095789,
+    "z_std": 0.9441884477922068,
+    "bias_pct": -0.017699661522910592,
+    "p10_p90_cover": 0.842,
+    "var_sum_actual": 1214.7387569468888,
+    "var_sum_rho0": 1335.487518122711,
+    "var_sum_rho1": 6545.658837524788
+  }
+}
